@@ -1,26 +1,90 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
+import { ModelPicker } from "../components/ModelPicker";
 import { ModelStatusPanel } from "../components/ModelStatus";
-import { formatBytes, tidy, useModelStatus } from "../lib/service";
-import type { ModelInfo, Settings as SettingsData } from "../lib/types";
+import { chooseFolder, chooseModelFile, errorText, formatBytes, tidy, useModelStatus } from "../lib/service";
+import type { FoundModel, ModelInfo, Settings as SettingsData } from "../lib/types";
 
-export function Settings() {
+export function Settings({ onFoldersChanged }: { onFoldersChanged: () => void }) {
   const [data, setData] = useState<SettingsData | null>(null);
   const [model, setModel] = useState<ModelInfo | null>(null);
+  const [found, setFound] = useState<FoundModel[] | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const status = useModelStatus();
 
   useEffect(() => {
-    tidy.settings().then(setData);
+    tidy.settings().then(setData).catch((err) => setError(errorText(err)));
   }, []);
   useEffect(() => {
-    tidy.getModel().then(setModel);
+    tidy.getModel().then(setModel).catch(() => {});
   }, [status.state]);
 
-  if (!data) return <main className="main" aria-busy="true" />;
+  async function act(action: () => Promise<void>) {
+    setError(null);
+    try {
+      await action();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  const changeFolders = (next: SettingsData) => {
+    setData(next);
+    onFoldersChanged();
+  };
+
+  const addFolder = () =>
+    act(async () => {
+      const path = await chooseFolder();
+      if (!path) return;
+      await tidy.addFolder(path);
+      changeFolders(await tidy.settings());
+    });
+
+  const openPicker = () =>
+    act(async () => {
+      setPicking(true);
+      setFound(null);
+      const list = await tidy.detectModels();
+      setFound(list);
+      setSelected(list.find((m) => m.path !== model?.path)?.path ?? list[0]?.path ?? null);
+    });
+
+  const useModel = (path: string) =>
+    act(async () => {
+      await tidy.useModel(path);
+      setPicking(false);
+    });
+
+  const importFile = () =>
+    act(async () => {
+      const path = await chooseModelFile();
+      if (path) await useModel(path);
+    });
+
+  if (!data) {
+    return (
+      <main className="main" aria-busy={!error}>
+        {error && (
+          <p className="error-text" role="alert">
+            {error}
+          </p>
+        )}
+      </main>
+    );
+  }
 
   return (
     <main className="main" style={{ gap: 20 }}>
       <h1 className="h1">Settings</h1>
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      )}
       <div className="grid-2">
         <div className="stack" style={{ gap: 16 }}>
           <section className="card section" aria-labelledby="folders-title">
@@ -35,21 +99,20 @@ export function Settings() {
                 <Icon name={f.blocked ? "alert" : "folder"} className={f.blocked ? "warn-icon" : "teal-icon"} />
                 <div className="spacer">
                   <div className="label">{f.name}</div>
-                  <div className={`sub${f.blocked ? " warn" : ""}`}>{f.blocked ? "macOS hasn’t allowed access yet" : f.path}</div>
+                  <div className={`sub${f.blocked ? " warn" : ""}`}>{f.blocked ? "Tidy can’t open this folder. Check it still exists and that Tidy is allowed to use it." : f.path}</div>
                 </div>
-                {f.blocked ? (
-                  <button type="button" className="btn btn-sm">
-                    Open System Settings
-                  </button>
-                ) : (
-                  <button type="button" className="btn btn-sm" onClick={async () => setData(await tidy.removeFolder(f.path))} aria-label={`Remove ${f.name}`}>
-                    Remove
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => act(async () => changeFolders(await tidy.removeFolder(f.path)))}
+                  aria-label={`Remove ${f.name}`}
+                >
+                  Remove
+                </button>
               </div>
             ))}
             <div>
-              <button type="button" className="btn btn-sm">
+              <button type="button" className="btn btn-sm" onClick={addFolder}>
                 <Icon name="plus" />
                 Add folder
               </button>
@@ -115,14 +178,51 @@ export function Settings() {
                 </div>
               </dl>
             )}
-            <div className="row" style={{ gap: 8 }}>
-              <button type="button" className="btn btn-sm">
-                Change model
-              </button>
-              <button type="button" className="btn btn-sm">
-                Import a .gguf file
-              </button>
-            </div>
+            {model?.path && (
+              <p className="small" style={{ overflowWrap: "anywhere" }}>
+                File: {model.path}
+              </p>
+            )}
+            {picking && (
+              <div className="stack" style={{ gap: 10 }}>
+                {found === null && <p className="small">Looking for models on this computer…</p>}
+                {found?.length === 0 && (
+                  <p className="small">No other models found in the llama.cpp, Hugging Face, LM Studio or Ollama folders.</p>
+                )}
+                {found && found.length > 0 && <ModelPicker models={found} selected={selected} onSelect={setSelected} inUse={model?.path} />}
+                <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                  {found && found.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={!selected || selected === model?.path}
+                      onClick={() => selected && useModel(selected)}
+                    >
+                      Use this model
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-sm" onClick={() => act(async () => {
+                    await tidy.startModelDownload();
+                    setPicking(false);
+                  })}>
+                    Download the recommended model
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => setPicking(false)}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+            {!picking && (
+              <div className="row" style={{ gap: 8 }}>
+                <button type="button" className="btn btn-sm" onClick={openPicker}>
+                  Change model
+                </button>
+                <button type="button" className="btn btn-sm" onClick={importFile}>
+                  Import a .gguf file
+                </button>
+              </div>
+            )}
           </section>
 
           <section className="card section" aria-labelledby="history-title">
@@ -142,11 +242,34 @@ export function Settings() {
                 <dd>{formatBytes(data.historyBytes)}</dd>
               </div>
             </dl>
-            <div>
-              <button type="button" className="btn btn-sm" onClick={async () => setData(await tidy.clearHistory())}>
-                Clear history
-              </button>
-            </div>
+            {confirmClear ? (
+              <div className="stack" style={{ gap: 8 }}>
+                <p className="small">This removes every run from History. Those runs can’t be undone after this.</p>
+                <div className="row" style={{ gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      act(async () => {
+                        setData(await tidy.clearHistory());
+                        setConfirmClear(false);
+                      })
+                    }
+                  >
+                    Clear history
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => setConfirmClear(false)}>
+                    Keep it
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <button type="button" className="btn btn-sm" onClick={() => setConfirmClear(true)}>
+                  Clear history
+                </button>
+              </div>
+            )}
           </section>
 
           <p className="small">

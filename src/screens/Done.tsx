@@ -1,37 +1,54 @@
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import { RequestBox, SuggestionCard } from "../components/ui";
-import { tidy } from "../lib/service";
+import { errorText, tidy } from "../lib/service";
 import type { PlanPreview, RunResult, Suggestion } from "../lib/types";
 
 interface Props {
   result: RunResult;
-  folderId: string;
+  folder: string;
   onPreview: (plan: PlanPreview) => void;
   onHistory: () => void;
 }
 
-const more: Suggestion[] = [
-  { id: "group_by_month", title: "Group by month", detail: "Inside each new folder", readOnly: false },
-  { id: "largest_files", title: "Show the largest files", detail: "Top 20 use 6.1 GB · read only", readOnly: true },
-  { id: "rename_screenshots", title: "Rename screenshots by date", detail: "38 screenshots", readOnly: false },
-];
-
 /** The end of a run. Undo stays right here, and every run is also in History. */
-export function Done({ result, folderId, onPreview, onHistory }: Props) {
+export function Done({ result, folder, onPreview, onHistory }: Props) {
   const [undone, setUndone] = useState(false);
   const [undoing, setUndoing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [more, setMore] = useState<Suggestion[]>([]);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => headingRef.current?.focus(), [undone]);
 
+  // Suggestions for the folder as it is now, after the run.
+  useEffect(() => {
+    tidy
+      .suggestions(folder)
+      .then(setMore)
+      .catch(() => setMore([]));
+  }, [folder, undone]);
+
   async function undo() {
     setUndoing(true);
+    setError(null);
     try {
       await tidy.undoRun(result.runId);
       setUndone(true);
+    } catch (err) {
+      setError(errorText(err));
     } finally {
       setUndoing(false);
+    }
+  }
+
+  async function preview(s: Suggestion) {
+    setError(null);
+    try {
+      onPreview(await tidy.previewSuggestion(folder, s.id));
+    } catch (err) {
+      setError(errorText(err));
     }
   }
 
@@ -49,7 +66,12 @@ export function Done({ result, folderId, onPreview, onHistory }: Props) {
         </h1>
         {!undone && result.skippedInUse > 0 && (
           <p className="muted">
-            {result.skippedInUse} files were in use and were left where they were.
+            {result.skippedInUse} files couldn’t be moved and were left where they were. History shows why.
+          </p>
+        )}
+        {error && (
+          <p className="error-text" role="alert">
+            {error}
           </p>
         )}
         {!undone && (
@@ -59,7 +81,7 @@ export function Done({ result, folderId, onPreview, onHistory }: Props) {
           </button>
         )}
         <div className="row" style={{ gap: 24 }}>
-          <button type="button" className="link-btn">
+          <button type="button" className="link-btn" onClick={() => revealItemInDir(folder).catch(() => {})}>
             Open {result.folderName}
           </button>
           <button type="button" className="link-btn" onClick={onHistory}>
@@ -68,18 +90,20 @@ export function Done({ result, folderId, onPreview, onHistory }: Props) {
         </div>
       </section>
 
-      <section className="stack" style={{ gap: 10 }} aria-labelledby="more-title">
-        <h2 id="more-title" className="h2">
-          More for {result.folderName}
-        </h2>
-        <div className="grid-3">
-          {more.map((s) => (
-            <SuggestionCard key={s.id} suggestion={s} onPick={async () => onPreview(await tidy.previewSuggestion(folderId, s.id))} />
-          ))}
-        </div>
-      </section>
+      {more.length > 0 && (
+        <section className="stack" style={{ gap: 10 }} aria-labelledby="more-title">
+          <h2 id="more-title" className="h2">
+            More for {result.folderName}
+          </h2>
+          <div className="grid-3">
+            {more.map((s) => (
+              <SuggestionCard key={s.id} suggestion={s} onPick={() => preview(s)} />
+            ))}
+          </div>
+        </section>
+      )}
 
-      <RequestBox folderName={result.folderName} onSubmit={async (text) => onPreview(await tidy.previewRequest(folderId, text))} />
+      <RequestBox folderName={result.folderName} onSubmit={async (text) => onPreview(await tidy.previewRequest(folder, text))} />
     </main>
   );
 }

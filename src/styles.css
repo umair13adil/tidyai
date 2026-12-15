@@ -865,9 +865,111 @@ a:hover {
   color: var(--muted);
 }
 
+.step .spacer {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.step.skipped,
+.step.pending,
+.step.undone {
+  color: var(--muted);
+}
+
+.step-state {
+  flex: none;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--warn-text);
+}
+
+.run-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.trace {
+  list-style: none;
+  margin: 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trace li {
+  display: flex;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.trace-label {
+  width: 112px;
+  flex: none;
+  font-weight: 600;
+}
+
+.trace-detail {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.trace-time {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .empty {
   text-align: center;
   padding: 48px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ---------- found models ---------- */
+
+.model-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+
+.model-option {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  cursor: pointer;
+  background: var(--surface);
+}
+
+.model-option[data-checked] {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 1px var(--teal);
+}
+
+.model-option input {
+  margin-top: 3px;
+  accent-color: var(--teal);
+}
+
+.model-option .path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+  display: block;
 }
 
 /* ---------- model states ---------- */

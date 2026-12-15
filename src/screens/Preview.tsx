@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { tidy } from "../lib/service";
+import { errorText, tidy } from "../lib/service";
 import type { PlanPreview, RunResult } from "../lib/types";
 
 interface Props {
@@ -14,8 +14,17 @@ export function Preview({ plan, onCancel, onApplied }: Props) {
   const [open, setOpen] = useState<Set<string>>(() => new Set(plan.groups.filter((g) => g.samples.length > 0).slice(0, 1).map((g) => g.folder)));
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const readOnly = plan.moves === 0;
-  const verb = plan.title.startsWith("Rename") ? "rename" : "move";
+  const readOnly = plan.skill === "largest_files" || plan.skill === "oldest_files";
+  const verb = plan.skill === "rename_screenshots" ? "rename" : "move";
+  const recorded = useRef<string | null>(null);
+
+  // A read-only result changes nothing, but it still goes to History so a
+  // typed question leaves a record of what Tidy did with it.
+  useEffect(() => {
+    if (!readOnly || recorded.current === plan.id) return;
+    recorded.current = plan.id;
+    tidy.recordView(plan.id).catch(() => {});
+  }, [plan.id, readOnly]);
 
   function toggle(folder: string) {
     setOpen((prev) => {
@@ -32,7 +41,7 @@ export function Preview({ plan, onCancel, onApplied }: Props) {
     try {
       onApplied(await tidy.applyPlan(plan.id));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorText(err));
       setApplying(false);
     }
   }
@@ -171,7 +180,7 @@ export function Preview({ plan, onCancel, onApplied }: Props) {
             <button type="button" className="btn" onClick={onCancel} disabled={applying}>
               Cancel
             </button>
-            <button type="button" className="btn btn-primary" onClick={apply} disabled={applying}>
+            <button type="button" className="btn btn-primary" onClick={apply} disabled={applying || plan.moves === 0}>
               <Icon name="check" />
               {applying ? "Applying…" : `Apply ${plan.moves.toLocaleString()} ${verb === "rename" ? "renames" : "moves"}`}
             </button>

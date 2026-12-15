@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
 import { RequestBox, SuggestionCard } from "../components/ui";
-import { formatBytes, tidy } from "../lib/service";
+import { errorText, formatBytes, tidy } from "../lib/service";
 import type { FolderSnapshot, PlanPreview, Suggestion } from "../lib/types";
 
 const typeColors: Record<string, string> = {
@@ -16,30 +16,60 @@ const typeColors: Record<string, string> = {
 };
 
 interface Props {
-  folderId: string;
+  folder: string;
   onPreview: (plan: PlanPreview) => void;
   onChangeFolder: () => void;
 }
 
 /** What's in a folder, worked out without the AI model, plus three suggestions. */
-export function Snapshot({ folderId, onPreview, onChangeFolder }: Props) {
+export function Snapshot({ folder, onPreview, onChangeFolder }: Props) {
   const [snap, setSnap] = useState<FolderSnapshot | null>(null);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let live = true;
     setSnap(null);
-    tidy.scanFolder(folderId).then(setSnap);
-    tidy.suggestions(folderId).then(setSuggestions);
-  }, [folderId]);
+    setError(null);
+    setSuggestions([]);
+    tidy
+      .scanFolder(folder)
+      .then((s) => live && setSnap(s))
+      .catch((err) => live && setError(errorText(err)));
+    tidy
+      .suggestions(folder)
+      .then((s) => live && setSuggestions(s))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [folder]);
 
   async function pick(s: Suggestion) {
     setBusy(true);
+    setError(null);
     try {
-      onPreview(await tidy.previewSuggestion(folderId, s.id));
+      onPreview(await tidy.previewSuggestion(folder, s.id));
+    } catch (err) {
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
+  }
+
+  if (!snap && error) {
+    return (
+      <main className="main">
+        <div className="card empty">
+          <p className="h2">Tidy can’t read this folder</p>
+          <p className="small">{error}</p>
+          <button type="button" className="btn" onClick={onChangeFolder}>
+            Choose another folder
+          </button>
+        </div>
+      </main>
+    );
   }
 
   if (!snap) {
@@ -62,7 +92,7 @@ export function Snapshot({ folderId, onPreview, onChangeFolder }: Props) {
           <div className="small">{snap.path} · scanned just now</div>
         </div>
         <button type="button" className="btn" onClick={onChangeFolder}>
-          Change folder
+          Add folder
         </button>
       </header>
 
@@ -81,7 +111,7 @@ export function Snapshot({ folderId, onPreview, onChangeFolder }: Props) {
         </div>
         <div className="stat">
           <div className="small">Oldest file</div>
-          <div className="value">{snap.oldest}</div>
+          <div className="value">{snap.oldest ?? "—"}</div>
         </div>
       </div>
 
@@ -91,7 +121,7 @@ export function Snapshot({ folderId, onPreview, onChangeFolder }: Props) {
         </h2>
         <div className="type-bar" aria-hidden="true">
           {snap.byType.map((t) => (
-            <div key={t.label} style={{ width: `${(t.count / total) * 100}%`, background: typeColors[t.label] ?? "#CBD5E1" }} />
+            <div key={t.label} style={{ width: `${total ? (t.count / total) * 100 : 0}%`, background: typeColors[t.label] ?? "#CBD5E1" }} />
           ))}
         </div>
         <ul className="legend" style={{ listStyle: "none", margin: 0, padding: 0 }}>
@@ -109,6 +139,12 @@ export function Snapshot({ folderId, onPreview, onChangeFolder }: Props) {
         <h2 id="suggestions-title" className="h2">
           Suggestions
         </h2>
+        {error && (
+          <p className="error-text" role="alert">
+            {error}
+          </p>
+        )}
+        {suggestions.length === 0 && <p className="small">Nothing to suggest here. This folder already looks tidy.</p>}
         <div className="grid-3">
           {suggestions.map((s) => (
             <SuggestionCard key={s.id} suggestion={s} onPick={() => pick(s)} disabled={busy} />
@@ -116,7 +152,7 @@ export function Snapshot({ folderId, onPreview, onChangeFolder }: Props) {
         </div>
       </section>
 
-      <RequestBox folderName={snap.name} onSubmit={async (text) => onPreview(await tidy.previewRequest(folderId, text))} />
+      <RequestBox folderName={snap.name} onSubmit={async (text) => onPreview(await tidy.previewRequest(folder, text))} />
     </main>
   );
 }

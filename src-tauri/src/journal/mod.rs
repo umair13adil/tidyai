@@ -45,7 +45,7 @@ impl Journal {
     }
 }
 
-fn inverse(step: &Step) -> Option<Step> {
+pub fn inverse(step: &Step) -> Option<Step> {
     match step {
         Step::CreateFolder { .. } => None,
         Step::Move { from, to } => Some(Step::Move {

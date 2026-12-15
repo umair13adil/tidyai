@@ -1,14 +1,17 @@
-// The UI talks to Tidy only through this interface. Today it is backed by an
-// in-memory mock so every screen can be built and reviewed with `pnpm dev` in a
-// browser. As each Rust command lands (scan, plan, apply, undo, model download),
-// swap the matching method for an `invoke()` call in `api.ts`.
+// The UI talks to Tidy's Rust core only through this file. Every method is an
+// `invoke()` of a command in src-tauri/src/app.rs; model status also arrives as
+// a "model-status" event while it downloads or starts.
 
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
-import { mockService } from "./mock";
 import type {
   FolderSnapshot,
+  FoundModel,
   Hardware,
   HistoryRun,
+  LaunchInfo,
   ModelInfo,
   ModelStatus,
   PlanPreview,
@@ -19,39 +22,86 @@ import type {
   SuggestionId,
 } from "./types";
 
-export interface TidyService {
-  getHardware(): Promise<Hardware>;
-  getModel(): Promise<ModelInfo>;
+export const tidy = {
+  launchInfo: () => invoke<LaunchInfo>("launch_info"),
+  getHardware: () => invoke<Hardware>("get_hardware"),
+  getModel: () => invoke<ModelInfo>("get_model"),
+  modelStatus: () => invoke<ModelStatus>("model_status"),
 
-  modelStatus(): ModelStatus;
-  onModelStatus(listener: (status: ModelStatus) => void): () => void;
-  startModelDownload(): void;
-  pauseModelDownload(paused: boolean): void;
-  retryModelDownload(): void;
-  useSmallerModel(): void;
+  /** Looks for GGUF files from llama.cpp, Hugging Face, LM Studio and Ollama. */
+  detectModels: () => invoke<FoundModel[]>("detect_models"),
+  useModel: (path: string) => invoke<void>("use_model", { path }),
+  startModelDownload: (smaller = false) => invoke<void>("start_model_download", { smaller }),
+  pauseModelDownload: (paused: boolean) => invoke<void>("pause_model_download", { paused }),
 
-  suggestedFolders(): Promise<SuggestedFolder[]>;
-  scanFolder(folderId: string): Promise<FolderSnapshot>;
-  suggestions(folderId: string): Promise<Suggestion[]>;
-  previewSuggestion(folderId: string, suggestion: SuggestionId): Promise<PlanPreview>;
-  previewRequest(folderId: string, request: string): Promise<PlanPreview>;
-  applyPlan(planId: string): Promise<RunResult>;
-  undoRun(runId: string): Promise<void>;
-  history(): Promise<HistoryRun[]>;
+  suggestedFolders: () => invoke<SuggestedFolder[]>("suggested_folders"),
+  addFolder: (path: string) => invoke<void>("add_folder", { path }),
+  scanFolder: (path: string) => invoke<FolderSnapshot>("scan_folder", { path }),
+  suggestions: (path: string) => invoke<Suggestion[]>("suggestions", { path }),
+  previewSuggestion: (path: string, skill: SuggestionId) => invoke<PlanPreview>("preview_suggestion", { path, skill }),
+  previewRequest: (path: string, request: string) => invoke<PlanPreview>("preview_request", { path, request }),
+  /** Saves a read-only result (largest or oldest files) to History. */
+  recordView: (planId: string) => invoke<void>("record_view", { planId }),
+  applyPlan: (planId: string) => invoke<RunResult>("apply_plan", { planId }),
+  undoRun: (runId: string) => invoke<number>("undo_run", { runId }),
+  history: () => invoke<HistoryRun[]>("history"),
 
-  settings(): Promise<Settings>;
-  removeFolder(path: string): Promise<Settings>;
-  setCrashReports(on: boolean): Promise<Settings>;
-  clearHistory(): Promise<Settings>;
+  settings: () => invoke<Settings>("settings"),
+  removeFolder: (path: string) => invoke<Settings>("remove_folder", { path }),
+  setCrashReports: (on: boolean) => invoke<Settings>("set_crash_reports", { on }),
+  clearHistory: () => invoke<Settings>("clear_history"),
+};
+
+/** Asks for a folder with the system picker. Null if the user cancels. */
+export async function chooseFolder(): Promise<string | null> {
+  const picked = await open({ directory: true, multiple: false, title: "Choose a folder for Tidy" });
+  return typeof picked === "string" ? picked : null;
 }
 
-export const tidy: TidyService = mockService;
+/** Asks for a .gguf model file with the system picker. Null if the user cancels. */
+export async function chooseModelFile(): Promise<string | null> {
+  const picked = await open({
+    multiple: false,
+    directory: false,
+    title: "Choose a GGUF model file",
+    filters: [{ name: "GGUF model", extensions: ["gguf"] }],
+  });
+  return typeof picked === "string" ? picked : null;
+}
+
+// One shared copy of the model status, so every component sees the same value.
+let current: ModelStatus = { state: "not_started" };
+const listeners = new Set<(s: ModelStatus) => void>();
+let subscribed = false;
+
+function publish(status: ModelStatus) {
+  current = status;
+  listeners.forEach((l) => l(status));
+}
+
+function subscribe() {
+  if (subscribed) return;
+  subscribed = true;
+  listen<ModelStatus>("model-status", (e) => publish(e.payload)).catch(() => {});
+  tidy.modelStatus().then(publish).catch(() => {});
+}
 
 /** Live model status, updated as the download progresses. */
 export function useModelStatus(): ModelStatus {
-  const [status, setStatus] = useState<ModelStatus>(() => tidy.modelStatus());
-  useEffect(() => tidy.onModelStatus(setStatus), []);
+  const [status, setStatus] = useState<ModelStatus>(current);
+  useEffect(() => {
+    subscribe();
+    listeners.add(setStatus);
+    setStatus(current);
+    return () => {
+      listeners.delete(setStatus);
+    };
+  }, []);
   return status;
+}
+
+export function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 export function downloadPercent(status: ModelStatus): number {
@@ -72,4 +122,9 @@ export function formatTimeLeft(seconds: number | null): string {
   if (seconds < 60) return "less than a minute left";
   const minutes = Math.round(seconds / 60);
   return `about ${minutes} minute${minutes === 1 ? "" : "s"} left`;
+}
+
+/** "Qwen3 4B · Q4_K_M · 2.5 GB" */
+export function describeModel(m: { name: string; quant: string | null; sizeBytes: number }): string {
+  return [m.name, m.quant, formatBytes(m.sizeBytes)].filter(Boolean).join(" · ");
 }

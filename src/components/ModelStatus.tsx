@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { downloadPercent, formatBytes, formatTimeLeft, tidy, useModelStatus } from "../lib/service";
+import { chooseModelFile, downloadPercent, formatBytes, formatTimeLeft, tidy, useModelStatus } from "../lib/service";
 import type { ModelInfo, ModelStatus } from "../lib/types";
 import { Icon, type IconName } from "./Icon";
 import { ProgressBar } from "./ui";
@@ -8,7 +8,7 @@ function useModelInfo(status: ModelStatus) {
   const [info, setInfo] = useState<ModelInfo | null>(null);
   // Re-read when the state changes, since "Use the smaller model" switches tiers.
   useEffect(() => {
-    tidy.getModel().then(setInfo);
+    tidy.getModel().then(setInfo).catch(() => {});
   }, [status.state]);
   return info;
 }
@@ -79,6 +79,11 @@ interface PanelContent {
   text: string;
 }
 
+async function pickFile() {
+  const path = await chooseModelFile();
+  if (path) await tidy.useModel(path).catch(() => {});
+}
+
 /** Full status card with its actions, shown in Settings › AI model. */
 export function ModelStatusPanel() {
   const status = useModelStatus();
@@ -91,7 +96,7 @@ export function ModelStatusPanel() {
     case "not_started":
       c = { tag: "Not downloaded", tagClass: "neutral", icon: "download", title: "AI model not downloaded", text: "Tidy needs it for typed requests. The suggestions work without it." };
       actions = (
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => tidy.startModelDownload()}>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => void tidy.startModelDownload()}>
           Download {info ? formatBytes(info.sizeBytes) : ""}
         </button>
       );
@@ -111,7 +116,7 @@ export function ModelStatusPanel() {
         </div>
       );
       actions = (
-        <button type="button" className="btn btn-sm" onClick={() => tidy.pauseModelDownload(!status.paused)}>
+        <button type="button" className="btn btn-sm" onClick={() => void tidy.pauseModelDownload(!status.paused)}>
           <Icon name={status.paused ? "play" : "pause"} />
           {status.paused ? "Resume" : "Pause"}
         </button>
@@ -133,13 +138,17 @@ export function ModelStatusPanel() {
           : { tag: "Ready", tagClass: "", icon: "check", title: "AI model ready", text: `${info?.name ?? "The model"} · running on the ${info?.backend ?? "GPU"}. Typed requests are switched on.` };
       break;
     case "failed":
-      c = { tag: "Failed", tagClass: "danger", icon: "alert", title: "Couldn’t download the AI model", text: `${status.message} Check your connection. The suggestions still work.` };
+      c = { tag: "Failed", tagClass: "danger", icon: "alert", title: "The AI model isn’t working", text: `${status.message} The suggestions still work.` };
       actions = (
         <>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => tidy.retryModelDownload()}>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => void (info?.path ? tidy.useModel(info.path) : tidy.startModelDownload())}
+          >
             Try again
           </button>
-          <button type="button" className="btn btn-sm">
+          <button type="button" className="btn btn-sm" onClick={() => void pickFile()}>
             Pick a model file
           </button>
         </>
@@ -156,10 +165,10 @@ export function ModelStatusPanel() {
       };
       actions = (
         <>
-          <button type="button" className="btn btn-sm">
+          <button type="button" className="btn btn-sm" onClick={() => void tidy.startModelDownload()}>
             Check again
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => tidy.useSmallerModel()}>
+          <button type="button" className="btn btn-sm" onClick={() => void tidy.startModelDownload(true)}>
             Use the smaller model
           </button>
         </>
