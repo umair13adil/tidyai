@@ -14,7 +14,7 @@
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-0F766E"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-14B8A6">
   <img alt="Status" src="https://img.shields.io/badge/status-early%20development-FCD34D">
-  <a href="https://github.com/umair13adil/tidy/actions"><img alt="CI" src="https://github.com/umair13adil/tidy/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/umair13adil/tidyai/actions"><img alt="CI" src="https://github.com/umair13adil/tidyai/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
 ---
@@ -79,7 +79,7 @@ A plan looks like this:
 
 ## Download
 
-Prebuilt installers will be published on the [Releases](https://github.com/umair13adil/tidy/releases) page once the first version is ready.
+Prebuilt installers will be published on the [Releases](https://github.com/umair13adil/tidyai/releases) page once the first version is ready.
 
 | Planned platform | Installer | GPU acceleration |
 |---|---|---|
@@ -101,8 +101,8 @@ On first launch Tidy will download its default model (**Qwen3 4B, Q4_K_M**, abou
 ### Run in development
 
 ```bash
-git clone https://github.com/umair13adil/tidy.git
-cd tidy
+git clone https://github.com/umair13adil/tidyai.git
+cd tidyai
 pnpm install
 
 # Download the llama.cpp server binary for your platform into src-tauri/binaries/
@@ -165,7 +165,7 @@ Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 Contributions are welcome, whether that's code, testing on different hardware, translations or ideas. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) first.
 
-Good places to start are issues labelled [`good first issue`](https://github.com/umair13adil/tidy/labels/good%20first%20issue).
+Good places to start are issues labelled [`good first issue`](https://github.com/umair13adil/tidyai/labels/good%20first%20issue).
 
 ## Security
 

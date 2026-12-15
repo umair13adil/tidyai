@@ -5,7 +5,7 @@ Tidy works directly with files on people's computers, so we take security seriou
 ## Reporting a vulnerability
 
 **Please do not open a public issue.** Report it privately through
-[GitHub's private vulnerability reporting](https://github.com/umair13adil/tidy/security/advisories/new).
+[GitHub's private vulnerability reporting](https://github.com/umair13adil/tidyai/security/advisories/new).
 
 Include what you found, steps to reproduce it, and the impact you expect. We aim to reply within 7 days.
 

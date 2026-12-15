@@ -60,8 +60,8 @@ pnpm tauri dev
 git init -b main
 git add .
 git commit -m "chore: initial Tidy scaffold"
-# Create an empty public repo named "tidy" on GitHub (no README/license), then:
-git remote add origin https://github.com/umair13adil/tidy.git
+# Create an empty public repo named "tidyai" on GitHub (no README/license), then:
+git remote add origin https://github.com/umair13adil/tidyai.git
 git push -u origin main
 ```
 
