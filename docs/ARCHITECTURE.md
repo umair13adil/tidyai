@@ -1,0 +1,45 @@
+# Architecture
+
+Tidy has three parts that run on the user's machine:
+
+```
+┌───────────────────────────┐   invoke()    ┌───────────────────────────────┐   HTTP (localhost)  ┌──────────────────┐
+│  UI (React + TypeScript)  │ ────────────▶ │  Rust core (Tauri)            │ ──────────────────▶ │  llama-server    │
+│  chat · plan preview ·    │ ◀──────────── │  agent · policy · executor ·  │ ◀────────────────── │  (llama.cpp)     │
+│  history / undo           │   events      │  journal · tools              │   JSON plan         │  Qwen3 4B GGUF   │
+└───────────────────────────┘               └───────────────────────────────┘                     └──────────────────┘
+```
+
+## The request loop
+
+1. **Ask.** The user types a request in the UI.
+2. **Gather context.** `tools` scans the chosen folder (names, sizes, dates, types). File *contents* are not sent to the model unless a tool needs them.
+3. **Plan.** `llm` sends the request and context to the local llama-server and asks for a JSON plan that matches a fixed schema (grammar-constrained output).
+4. **Validate.** `policy` checks every step: the path is inside an allowed folder, it isn't a system location, there's no delete, and the step count is within limits. Invalid plans are rejected and the model may retry.
+5. **Preview.** `agent` expands the plan into concrete operations (e.g. *move `a.pdf` → `Documents/a.pdf`*) and the UI shows them.
+6. **Approve.** Nothing happens until the user approves.
+7. **Execute and journal.** `executor` runs each operation and `journal` records it first, so the whole run can be undone.
+
+## Modules (`src-tauri/src/`)
+
+| Module | Responsibility |
+|---|---|
+| `agent` | Plan and step types, and the request → plan → preview loop |
+| `llm` | Starts and talks to the llama-server sidecar; holds the prompts |
+| `policy` | Allowed roots, blocked paths, limits. The single gate every step passes through |
+| `executor` | Applies approved operations, handling name conflicts and cross-drive moves |
+| `journal` | Append-only log of operations, used for undo |
+| `tools` | Built-in capabilities: organize, rename, find duplicates and large files, summarize |
+
+## Model runtime
+
+- llama.cpp's `llama-server` ships as a Tauri **sidecar** (`src-tauri/binaries/llama-server-<target-triple>`).
+- Builds: **Metal** on macOS, **Vulkan** on Windows and Linux, with a CPU fallback.
+- Default model: **Qwen3 4B Instruct, Q4_K_M** (~2.5 GB), downloaded on first run into the app data folder.
+- The server listens on `127.0.0.1` only, on a random free port.
+
+## Key decisions
+
+- **Rust core** for safety-critical file logic and small installers.
+- **The model never acts directly.** It only fills in a schema; the Rust code decides what is allowed.
+- **No permanent deletes.** Duplicates and clutter are moved to a holding folder or the OS trash.

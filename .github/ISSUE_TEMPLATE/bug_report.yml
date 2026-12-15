@@ -1,0 +1,39 @@
+name: Bug report
+description: Something isn't working as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security issue?** Anything that lets Tidy touch files outside allowed folders, delete files or skip undo should be [reported privately](https://github.com/umair13adil/tidy/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Tidy version or commit
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: OS, RAM and GPU
+      placeholder: Windows 11, 8 GB, Intel Iris Xe
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Plan JSON or logs
+      description: Remove any private file names first.
+      render: text

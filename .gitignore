@@ -1,0 +1,49 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+dist-ssr/
+*.tsbuildinfo
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# llama-server sidecar (fetched by scripts/fetch-llama-server.*)
+src-tauri/binaries/*
+!src-tauri/binaries/.gitkeep
+
+# Model weights (several GB, downloaded separately)
+models/*
+!models/.gitkeep
+*.gguf
+*.safetensors
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs
+logs/
+*.log
+
+# Editors and tools
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*.sw?
+.claude/settings.local.json
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Note: Cargo.lock and pnpm-lock.yaml are committed on purpose.
