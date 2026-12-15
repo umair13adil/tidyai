@@ -489,10 +489,26 @@ pub struct SuggestedFolder {
 #[tauri::command]
 pub fn suggested_folders(app: AppHandle) -> Vec<SuggestedFolder> {
     let p = app.path();
+    // On Linux these come from XDG user-dirs, which not every desktop sets up.
+    let home = p.home_dir().ok();
+    let or_home =
+        |dir: Option<PathBuf>, name: &str| dir.or_else(|| home.as_ref().map(|h| h.join(name)));
     [
-        (p.download_dir().ok(), "Usually the messiest folder.", true),
-        (p.desktop_dir().ok(), "Screenshots and quick saves.", false),
-        (p.document_dir().ok(), "Work and personal files.", false),
+        (
+            or_home(p.download_dir().ok(), "Downloads"),
+            "Usually the messiest folder.",
+            true,
+        ),
+        (
+            or_home(p.desktop_dir().ok(), "Desktop"),
+            "Screenshots and quick saves.",
+            false,
+        ),
+        (
+            or_home(p.document_dir().ok(), "Documents"),
+            "Work and personal files.",
+            false,
+        ),
     ]
     .into_iter()
     .filter_map(|(dir, note, suggested)| {

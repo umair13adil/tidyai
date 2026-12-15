@@ -2,7 +2,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import { RequestBox, SuggestionCard } from "../components/ui";
-import { errorText, tidy } from "../lib/service";
+import { countOf, errorText, tidy } from "../lib/service";
 import type { PlanPreview, RunResult, Suggestion } from "../lib/types";
 
 interface Props {
@@ -62,7 +62,7 @@ export function Done({ result, folder, onPreview, onHistory }: Props) {
         <h1 className="h1" style={{ fontSize: 28, outline: "none" }} ref={headingRef} tabIndex={-1}>
           {undone
             ? "Undone. Files are back where they were."
-            : `${verb} ${result.moved.toLocaleString()} files${result.newFolders > 0 ? ` into ${result.newFolders} folders` : ""}.`}
+            : `${verb} ${countOf(result.moved, "file")}${result.newFolders > 0 ? ` into ${countOf(result.newFolders, "folder")}` : ""}.`}
         </h1>
         {!undone && result.skippedInUse > 0 && (
           <p className="muted">

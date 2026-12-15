@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
 import { RequestBox, SuggestionCard } from "../components/ui";
-import { errorText, formatBytes, tidy } from "../lib/service";
+import { countOf, errorText, formatBytes, tidy } from "../lib/service";
 import type { FolderSnapshot, PlanPreview, Suggestion } from "../lib/types";
 
 const typeColors: Record<string, string> = {
@@ -97,7 +97,7 @@ export function Snapshot({ folder, onPreview, onChangeFolder }: Props) {
       </header>
 
       <p style={{ fontSize: 17, lineHeight: "26px" }}>
-        {snap.name} has <strong>{snap.files.toLocaleString()} files</strong> using <strong>{formatBytes(snap.totalBytes)}</strong>. {snap.summary}
+        {snap.name} has <strong>{countOf(snap.files, "file")}</strong> using <strong>{formatBytes(snap.totalBytes)}</strong>. {snap.summary}
       </p>
 
       <div className="grid-3">
