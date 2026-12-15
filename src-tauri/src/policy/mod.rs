@@ -1,8 +1,15 @@
 //! Safety rules. Every step of every plan passes through [`Policy::check_plan`]
-//! before it is previewed or executed.
+//! before it is previewed, and [`Policy::check_step`] runs again just before each
+//! step is executed.
+//!
+//! Paths are checked twice: as written, and after resolving symlinks, so a link
+//! inside an allowed folder cannot be used to reach a location outside it.
 
 use crate::agent::{Plan, Step};
-use std::path::{Component, Path, PathBuf};
+use std::{
+    io,
+    path::{Component, Path, PathBuf},
+};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum PolicyError {
@@ -10,6 +17,7 @@ pub enum PolicyError {
     RelativePath(PathBuf),
     ParentTraversal(PathBuf),
     OutsideAllowedFolders(PathBuf),
+    Unresolvable(PathBuf),
     InvalidName(String),
 }
 
@@ -24,6 +32,7 @@ impl std::fmt::Display for PolicyError {
             Self::OutsideAllowedFolders(p) => {
                 write!(f, "path is outside the allowed folders: {}", p.display())
             }
+            Self::Unresolvable(p) => write!(f, "path could not be resolved: {}", p.display()),
             Self::InvalidName(n) => write!(f, "invalid file name: {n}"),
         }
     }
@@ -61,7 +70,11 @@ impl Policy {
 
     pub fn check_step(&self, step: &Step) -> Result<(), PolicyError> {
         match step {
-            Step::CreateFolder { path } => self.check_path(path),
+            Step::CreateFolder { path } => {
+                self.check_path(path)?;
+                // Creating a folder follows a link in the last component too.
+                self.check_resolved(path, path)
+            }
             Step::Move { from, to } => {
                 self.check_path(from)?;
                 self.check_path(to)
@@ -87,8 +100,39 @@ impl Policy {
         {
             return Err(PolicyError::OutsideAllowedFolders(path.to_path_buf()));
         }
-        Ok(())
+        // Moving or renaming a link acts on the link itself, not its target, so
+        // only the folder containing it has to resolve to an allowed location.
+        self.check_resolved(path, path.parent().unwrap_or(path))
     }
+
+    /// Check where `target` really is on disk. `shown` is the path used in errors.
+    fn check_resolved(&self, shown: &Path, target: &Path) -> Result<(), PolicyError> {
+        let real =
+            resolve_existing(target).map_err(|_| PolicyError::Unresolvable(shown.to_path_buf()))?;
+        let allowed = self
+            .allowed_roots
+            .iter()
+            .filter_map(|root| root.canonicalize().ok())
+            .any(|root| real.starts_with(root));
+        if allowed {
+            Ok(())
+        } else {
+            Err(PolicyError::OutsideAllowedFolders(shown.to_path_buf()))
+        }
+    }
+}
+
+/// Resolve the deepest part of `path` that exists. Anything below it is yet to be
+/// created, so it cannot contain links. A broken link counts as existing and fails.
+fn resolve_existing(path: &Path) -> io::Result<PathBuf> {
+    for ancestor in path.ancestors() {
+        match ancestor.symlink_metadata() {
+            Ok(_) => return ancestor.canonicalize(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::ErrorKind::NotFound.into())
 }
 
 fn check_file_name(name: &str) -> Result<(), PolicyError> {
@@ -108,11 +152,9 @@ mod tests {
     use super::*;
 
     fn root() -> PathBuf {
-        if cfg!(windows) {
-            PathBuf::from(r"C:\Users\u\Downloads")
-        } else {
-            PathBuf::from("/home/u/Downloads")
-        }
+        let dir = std::env::temp_dir().join(format!("tidy-policy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
     }
 
     fn policy() -> Policy {
@@ -189,5 +231,92 @@ mod tests {
             ],
         };
         assert!(policy().with_max_steps(2).check_plan(&plan).is_err());
+    }
+
+    #[test]
+    fn rejects_a_missing_root() {
+        let missing = root().join("missing");
+        let step = Step::CreateFolder {
+            path: missing.join("a"),
+        };
+        assert!(Policy::new(vec![missing]).check_step(&step).is_err());
+    }
+
+    #[cfg(unix)]
+    mod symlinks {
+        use super::*;
+        use std::{fs, os::unix::fs::symlink};
+
+        /// Returns (base, allowed root, folder outside the root).
+        fn setup(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+            let base =
+                std::env::temp_dir().join(format!("tidy-link-{name}-{}", std::process::id()));
+            let (allowed, outside) = (base.join("allowed"), base.join("outside"));
+            fs::create_dir_all(&allowed).unwrap();
+            fs::create_dir_all(&outside).unwrap();
+            (base, allowed, outside)
+        }
+
+        #[test]
+        fn blocks_every_operation_through_a_link() {
+            let (base, allowed, outside) = setup("escape");
+            symlink(&outside, allowed.join("link")).unwrap();
+            let policy = Policy::new(vec![allowed.clone()]);
+            let inside = allowed.join("a");
+            let escaped = allowed.join("link").join("a");
+            let steps = [
+                Step::CreateFolder {
+                    path: escaped.join("new"),
+                },
+                Step::CreateFolder {
+                    path: allowed.join("link"),
+                },
+                Step::Move {
+                    from: escaped.clone(),
+                    to: inside.clone(),
+                },
+                Step::Move {
+                    from: inside,
+                    to: escaped.clone(),
+                },
+                Step::Rename {
+                    path: escaped,
+                    new_name: "b".into(),
+                },
+            ];
+            let results: Vec<_> = steps.iter().map(|s| policy.check_step(s)).collect();
+            fs::remove_dir_all(&base).unwrap();
+            for r in results {
+                assert!(matches!(r, Err(PolicyError::OutsideAllowedFolders(_))));
+            }
+        }
+
+        #[test]
+        fn blocks_broken_links() {
+            let (base, allowed, outside) = setup("broken");
+            symlink(outside.join("gone"), allowed.join("link")).unwrap();
+            let result = Policy::new(vec![allowed.clone()]).check_step(&Step::CreateFolder {
+                path: allowed.join("link").join("a"),
+            });
+            fs::remove_dir_all(&base).unwrap();
+            assert!(matches!(result, Err(PolicyError::Unresolvable(_))));
+        }
+
+        #[test]
+        fn allows_renaming_a_link_and_a_root_reached_through_a_link() {
+            let (base, allowed, outside) = setup("ok");
+            symlink(&outside, allowed.join("link")).unwrap();
+            let alias = base.join("alias");
+            symlink(&allowed, &alias).unwrap();
+            let rename = Policy::new(vec![allowed.clone()]).check_step(&Step::Rename {
+                path: allowed.join("link"),
+                new_name: "renamed".into(),
+            });
+            let via_alias = Policy::new(vec![alias.clone()]).check_step(&Step::CreateFolder {
+                path: alias.join("new"),
+            });
+            fs::remove_dir_all(&base).unwrap();
+            assert_eq!((rename, via_alias), (Ok(()), Ok(())));
+        }
     }
 }

@@ -48,7 +48,7 @@ request ─▶ local model ─▶ plan (JSON) ─▶ policy check ─▶ preview
 ```
 
 - **Typed plans, not tool calls.** The model can only describe three operations: `create_folder`, `move` and `rename`. There is no delete and no shell, so a plan containing either fails to parse.
-- **One policy gate.** Every step is checked against the folders you allowed and a step limit.
+- **One policy gate.** Every step is checked against the folders you allowed, with symlinks resolved, and again just before it runs.
 - **Human approval.** Nothing runs until you've seen the full list of changes.
 - **Journal first.** Each operation is recorded before it runs, so a run can be undone.
 - **No overwrites.** The executor refuses to replace an existing file.
@@ -70,8 +70,8 @@ A plan looks like this:
 | Part | Today | Still to do |
 |---|---|---|
 | Plan format (`agent`) | ✅ Typed steps, unknown operations rejected | Request → plan → preview loop |
-| Safety rules (`policy`) | ✅ Allowed folders, `..` blocking, name checks, step limit | Resolve symlinks, block system folders |
-| Execution (`executor`) | ✅ Create, move and rename without overwriting | Moves across drives, tests |
+| Safety rules (`policy`) | ✅ Allowed folders with symlinks resolved, `..` blocking, name checks, step limit | Block system folders |
+| Execution (`executor`) | ✅ Create, move and rename without overwriting, policy re-checked before each step | Moves across drives |
 | Undo (`journal`) | ✅ In-memory record and undo steps | Save to disk, connect to the executor |
 | Tools (`tools`) | ✅ Folder summary | Organize, bulk rename, duplicates, large files |
 | Local model (`llm`) | System prompt and config only | Start llama-server, request plans |
