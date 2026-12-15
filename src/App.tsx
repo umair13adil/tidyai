@@ -1,51 +1,91 @@
 import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
-import "./App.css";
+import { Sidebar, type Section } from "./components/Sidebar";
+import type { PlanPreview, RunResult, SuggestedFolder } from "./lib/types";
+import { Done } from "./screens/Done";
+import { History } from "./screens/History";
+import { PickFolder } from "./screens/PickFolder";
+import { Preview } from "./screens/Preview";
+import { Settings } from "./screens/Settings";
+import { Snapshot } from "./screens/Snapshot";
+import { Welcome } from "./screens/Welcome";
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+type Stage = "welcome" | "pick" | "app";
+type HomeView = { kind: "snapshot" } | { kind: "preview"; plan: PlanPreview } | { kind: "done"; result: RunResult };
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
+export default function App() {
+  const [stage, setStage] = useState<Stage>("welcome");
+  const [section, setSection] = useState<Section>("home");
+  const [folders, setFolders] = useState<SuggestedFolder[]>([]);
+  const [folderId, setFolderId] = useState<string | null>(null);
+  const [home, setHome] = useState<HomeView>({ kind: "snapshot" });
+
+  if (stage === "welcome") {
+    return (
+      <div className="app">
+        <div className="first-run">
+          <Welcome onStart={() => setStage("pick")} />
+        </div>
+      </div>
+    );
+  }
+
+  if (stage === "pick") {
+    return (
+      <div className="app">
+        <div className="first-run">
+          <PickFolder
+            onPicked={(folder) => {
+              setFolders((list) => (list.some((f) => f.id === folder.id) ? list : [...list, folder]));
+              setFolderId(folder.id);
+              setHome({ kind: "snapshot" });
+              setSection("home");
+              setStage("app");
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  const openFolder = (id: string) => {
+    setFolderId(id);
+    setHome({ kind: "snapshot" });
+    setSection("home");
+  };
+
+  let content;
+  if (section === "history") {
+    content = <History />;
+  } else if (section === "settings") {
+    content = <Settings />;
+  } else if (folderId && home.kind === "preview") {
+    content = <Preview plan={home.plan} onCancel={() => setHome({ kind: "snapshot" })} onApplied={(result) => setHome({ kind: "done", result })} />;
+  } else if (folderId && home.kind === "done") {
+    content = (
+      <Done
+        result={home.result}
+        folderId={folderId}
+        onPreview={(plan) => setHome({ kind: "preview", plan })}
+        onHistory={() => setSection("history")}
+      />
+    );
+  } else if (folderId) {
+    content = <Snapshot folderId={folderId} onPreview={(plan) => setHome({ kind: "preview", plan })} onChangeFolder={() => setStage("pick")} />;
   }
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
-
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
+    <div className="app">
+      <Sidebar
+        section={section}
+        onNavigate={setSection}
+        folders={folders}
+        activeFolderId={folderId}
+        onOpenFolder={openFolder}
+        onAddFolder={() => setStage("pick")}
+      />
+      <div className="stack spacer" style={{ minWidth: 0 }}>
+        {content}
       </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+    </div>
   );
 }
-
-export default App;

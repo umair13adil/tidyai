@@ -9,12 +9,6 @@ pub mod tools;
 
 use std::path::PathBuf;
 
-/// Template command kept so the starter UI still works. Remove once the real UI lands.
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
-
 /// Summarize the top level of a folder the user picked.
 #[tauri::command]
 fn summarize_folder(path: String) -> Result<tools::FolderSummary, String> {
@@ -34,11 +28,7 @@ fn check_plan(plan_json: String, allowed_roots: Vec<String>) -> Result<agent::Pl
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![
-            greet,
-            summarize_folder,
-            check_plan
-        ])
+        .invoke_handler(tauri::generate_handler![summarize_folder, check_plan])
         .run(tauri::generate_context!())
         .expect("error while running Tidy");
 }
