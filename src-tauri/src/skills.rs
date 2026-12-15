@@ -1,0 +1,687 @@
+//! Built-in skills. Each one reads a folder and either expands into a concrete
+//! [`Plan`] of file operations or returns a read-only list. They need no model,
+//! so they work while the model is still downloading; the model only picks which
+//! skill fits a typed request (see [`crate::llm`]).
+
+use crate::agent::{Plan, Step};
+use chrono::{DateTime, Datelike, Local};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, HashSet},
+    fs, io,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
+
+type NamedNote = (String, Option<String>);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Skill {
+    SortByType,
+    GroupByMonth,
+    RenameScreenshots,
+    LargestFiles,
+    OldestFiles,
+}
+
+impl Skill {
+    pub const ALL: [Skill; 5] = [
+        Skill::SortByType,
+        Skill::GroupByMonth,
+        Skill::LargestFiles,
+        Skill::OldestFiles,
+        Skill::RenameScreenshots,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Skill::SortByType => "Sort by file type",
+            Skill::GroupByMonth => "Group by month",
+            Skill::RenameScreenshots => "Rename screenshots by date",
+            Skill::LargestFiles => "Largest files",
+            Skill::OldestFiles => "Oldest files",
+        }
+    }
+
+    pub fn read_only(self) -> bool {
+        matches!(self, Skill::LargestFiles | Skill::OldestFiles)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct FileInfo {
+    pub path: PathBuf,
+    pub name: String,
+    pub size: u64,
+    pub modified: SystemTime,
+}
+
+/// Files directly inside `dir`. Hidden files and system files are skipped.
+pub fn list_files(dir: &Path) -> io::Result<Vec<FileInfo>> {
+    let mut out = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') || SYSTEM_FILES.contains(&name.to_lowercase().as_str()) {
+            continue;
+        }
+        // Links are left alone: moving one is safe, but its size and date mislead.
+        let Ok(meta) = entry.path().symlink_metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        out.push(FileInfo {
+            path: entry.path(),
+            name,
+            size: meta.len(),
+            modified: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+        });
+    }
+    out.sort_by_key(|a| a.name.to_lowercase());
+    Ok(out)
+}
+
+const SYSTEM_FILES: &[&str] = &["desktop.ini", "thumbs.db", "icon\r"];
+
+/// The folder a file goes to when sorting by type, or None to leave it.
+pub fn category(name: &str) -> Option<&'static str> {
+    let ext = Path::new(name)
+        .extension()?
+        .to_string_lossy()
+        .to_lowercase();
+    let c = match ext.as_str() {
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "heic" | "heif" | "bmp" | "tif" | "tiff"
+        | "svg" | "raw" | "cr2" | "nef" | "arw" | "dng" => "Images",
+        "pdf" => "PDFs",
+        "exe" | "msi" | "dmg" | "pkg" | "deb" | "rpm" | "appimage" | "msix" | "apk" => "Installers",
+        "doc" | "docx" | "odt" | "rtf" | "txt" | "md" | "pages" | "xls" | "xlsx" | "ods"
+        | "csv" | "numbers" | "ppt" | "pptx" | "odp" | "key" | "epub" => "Documents",
+        "zip" | "rar" | "7z" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "iso" => "Archives",
+        "mp4" | "mov" | "mkv" | "avi" | "webm" | "m4v" | "wmv" => "Videos",
+        "mp3" | "wav" | "flac" | "aac" | "m4a" | "ogg" | "opus" | "wma" => "Audio",
+        _ => return None,
+    };
+    Some(c)
+}
+
+const CATEGORY_ORDER: [&str; 7] = [
+    "Images",
+    "PDFs",
+    "Installers",
+    "Documents",
+    "Archives",
+    "Videos",
+    "Audio",
+];
+
+fn is_screenshot(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    let image = matches!(category(name), Some("Images"));
+    image
+        && (lower.starts_with("screenshot")
+            || lower.starts_with("screen shot")
+            || lower.starts_with("scr_")
+            || lower.starts_with("capture"))
+}
+
+// ------------------------------------------------------------------ snapshot ---
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TypeCount {
+    pub label: String,
+    pub count: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderSnapshot {
+    pub name: String,
+    pub path: PathBuf,
+    pub files: u64,
+    pub total_bytes: u64,
+    pub oldest: Option<String>,
+    pub summary: String,
+    pub by_type: Vec<TypeCount>,
+}
+
+pub fn snapshot(dir: &Path) -> io::Result<FolderSnapshot> {
+    let files = list_files(dir)?;
+    let name = folder_name(dir);
+    let mut counts: BTreeMap<&str, u64> = BTreeMap::new();
+    for f in &files {
+        *counts
+            .entry(category(&f.name).unwrap_or("Other"))
+            .or_default() += 1;
+    }
+    let by_type: Vec<TypeCount> = CATEGORY_ORDER
+        .iter()
+        .chain(std::iter::once(&"Other"))
+        .filter_map(|c| {
+            counts.get(c).map(|n| TypeCount {
+                label: (*c).to_string(),
+                count: *n,
+            })
+        })
+        .collect();
+    let oldest = files.iter().map(|f| f.modified).min();
+
+    let mut top: Vec<&TypeCount> = by_type.iter().filter(|t| t.label != "Other").collect();
+    top.sort_by_key(|b| std::cmp::Reverse(b.count));
+    let top: Vec<String> = top
+        .iter()
+        .take(3)
+        .map(|t| match t.label.as_str() {
+            "PDFs" => "PDFs".to_string(),
+            l => l.to_lowercase(),
+        })
+        .collect();
+    let summary = match (top.len(), oldest) {
+        (0, _) => String::new(),
+        (_, Some(t)) => format!(
+            "Most are {}. The oldest is from {}.",
+            join_and(&top),
+            local(t).year()
+        ),
+        _ => format!("Most are {}.", join_and(&top)),
+    };
+
+    Ok(FolderSnapshot {
+        name,
+        path: dir.to_path_buf(),
+        files: files.len() as u64,
+        total_bytes: files.iter().map(|f| f.size).sum(),
+        oldest: oldest.map(|t| local(t).format("%B %Y").to_string()),
+        summary,
+        by_type,
+    })
+}
+
+fn join_and(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [a] => a.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+fn local(t: SystemTime) -> DateTime<Local> {
+    DateTime::<Local>::from(t)
+}
+
+pub fn folder_name(dir: &Path) -> String {
+    dir.file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| dir.display().to_string())
+}
+
+// ------------------------------------------------------------------ suggestions ---
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestion {
+    pub id: Skill,
+    pub title: String,
+    pub detail: String,
+    pub read_only: bool,
+}
+
+/// Up to three suggestions that would actually do something in this folder.
+pub fn suggestions(dir: &Path) -> io::Result<Vec<Suggestion>> {
+    let files = list_files(dir)?;
+    let mut out = Vec::new();
+    let sort = build(dir, Skill::SortByType, &files);
+    if sort.moves > 0 {
+        out.push(Suggestion {
+            id: Skill::SortByType,
+            title: "Sort by file type".into(),
+            detail: format!(
+                "{} files into {} folders",
+                thousands(sort.moves),
+                sort.groups.len()
+            ),
+            read_only: false,
+        });
+    }
+    let shots = files.iter().filter(|f| is_screenshot(&f.name)).count() as u64;
+    if shots > 0 {
+        out.push(Suggestion {
+            id: Skill::RenameScreenshots,
+            title: "Rename screenshots by date".into(),
+            detail: format!("{} screenshots", thousands(shots)),
+            read_only: false,
+        });
+    }
+    let years: HashSet<i32> = files.iter().map(|f| local(f.modified).year()).collect();
+    if files.len() > 20 && years.len() > 1 {
+        let (lo, hi) = (years.iter().min().unwrap(), years.iter().max().unwrap());
+        out.push(Suggestion {
+            id: Skill::GroupByMonth,
+            title: "Group by month".into(),
+            detail: format!("Folders for {lo} to {hi}"),
+            read_only: false,
+        });
+    }
+    if !files.is_empty() {
+        let mut sizes: Vec<u64> = files.iter().map(|f| f.size).collect();
+        sizes.sort_unstable_by(|a, b| b.cmp(a));
+        let n = sizes.len().min(20);
+        out.push(Suggestion {
+            id: Skill::LargestFiles,
+            title: "Show the largest files".into(),
+            detail: format!(
+                "Top {n} use {} · read only",
+                human_bytes(sizes[..n].iter().sum())
+            ),
+            read_only: true,
+        });
+    }
+    out.truncate(3);
+    Ok(out)
+}
+
+// ------------------------------------------------------------------ plans ---
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sample {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanGroup {
+    pub folder: String,
+    pub count: u64,
+    pub samples: Vec<Sample>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NameClash {
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BeforeFile {
+    pub name: String,
+    pub size: String,
+}
+
+/// What the preview screen shows. `plan` holds the real steps.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Built {
+    pub skill: Skill,
+    pub title: String,
+    pub label: String,
+    pub folder_name: String,
+    pub moves: u64,
+    pub new_folders: u64,
+    pub unchanged: u64,
+    pub before: Vec<BeforeFile>,
+    pub before_total: u64,
+    pub groups: Vec<PlanGroup>,
+    pub clashes: Vec<NameClash>,
+    #[serde(skip)]
+    pub plan: Plan,
+}
+
+pub fn build_for(dir: &Path, skill: Skill) -> io::Result<Built> {
+    let files = list_files(dir)?;
+    Ok(build(dir, skill, &files))
+}
+
+fn build(dir: &Path, skill: Skill, files: &[FileInfo]) -> Built {
+    let folder_name = folder_name(dir);
+    let mut built = Built {
+        skill,
+        title: String::new(),
+        label: skill.label().to_string(),
+        folder_name: folder_name.clone(),
+        moves: 0,
+        new_folders: 0,
+        unchanged: files.len() as u64,
+        before: files
+            .iter()
+            .take(7)
+            .map(|f| BeforeFile {
+                name: f.name.clone(),
+                size: human_bytes(f.size),
+            })
+            .collect(),
+        before_total: files.len() as u64,
+        groups: Vec::new(),
+        clashes: Vec::new(),
+        plan: Plan {
+            summary: String::new(),
+            steps: Vec::new(),
+        },
+    };
+
+    match skill {
+        Skill::LargestFiles | Skill::OldestFiles => {
+            let mut sorted: Vec<&FileInfo> = files.iter().collect();
+            if skill == Skill::LargestFiles {
+                sorted.sort_by_key(|b| std::cmp::Reverse(b.size));
+            } else {
+                sorted.sort_by_key(|a| a.modified);
+            }
+            sorted.truncate(20);
+            let total: u64 = sorted.iter().map(|f| f.size).sum();
+            built.title = format!("{} in {folder_name}", skill.label());
+            let heading = if skill == Skill::LargestFiles {
+                format!("Largest {} files, {}", sorted.len(), human_bytes(total))
+            } else {
+                format!("Oldest {} files", sorted.len())
+            };
+            built.groups.push(PlanGroup {
+                folder: heading,
+                count: sorted.len() as u64,
+                samples: sorted
+                    .iter()
+                    .map(|f| Sample {
+                        name: f.name.clone(),
+                        note: Some(if skill == Skill::LargestFiles {
+                            human_bytes(f.size)
+                        } else {
+                            local(f.modified).format("%-d %b %Y").to_string()
+                        }),
+                    })
+                    .collect(),
+            });
+            built.plan.summary = built.title.clone();
+        }
+        Skill::SortByType | Skill::GroupByMonth => {
+            let mut planner = Planner::new(dir);
+            let mut groups: BTreeMap<String, Vec<(String, Option<String>)>> = BTreeMap::new();
+            for f in files {
+                let folder = match skill {
+                    Skill::SortByType => match category(&f.name) {
+                        Some(c) => c.to_string(),
+                        None => continue,
+                    },
+                    _ => local(f.modified).format("%Y-%m").to_string(),
+                };
+                let target_dir = dir.join(&folder);
+                planner.ensure_folder(&target_dir);
+                let target = planner.free_name(&target_dir, &f.name);
+                let new_name = target.file_name().unwrap().to_string_lossy().to_string();
+                let note = (new_name != f.name).then(|| "renamed".to_string());
+                if note.is_some() {
+                    built.clashes.push(NameClash {
+                        from: f.name.clone(),
+                        to: format!("{folder}/{new_name}"),
+                    });
+                }
+                planner.steps.push(Step::Move {
+                    from: f.path.clone(),
+                    to: target,
+                });
+                groups.entry(folder).or_default().push((new_name, note));
+            }
+            let mut ordered: Vec<(String, Vec<NamedNote>)> = groups.into_iter().collect();
+            if skill == Skill::SortByType {
+                ordered.sort_by_key(|(k, _)| CATEGORY_ORDER.iter().position(|c| c == k));
+            } else {
+                ordered.reverse();
+            }
+            built.groups = ordered
+                .into_iter()
+                .map(|(folder, items)| PlanGroup {
+                    count: items.len() as u64,
+                    samples: sample(&items),
+                    folder,
+                })
+                .collect();
+            built.moves = planner.moves();
+            built.new_folders = planner.new_folders;
+            built.unchanged = files.len() as u64 - built.moves;
+            built.title = match skill {
+                Skill::SortByType => format!("Sort {folder_name} by file type"),
+                _ => format!("Group {folder_name} by month"),
+            };
+            built.plan = Plan {
+                summary: built.title.clone(),
+                steps: planner.steps,
+            };
+        }
+        Skill::RenameScreenshots => {
+            let mut planner = Planner::new(dir);
+            let mut items = Vec::new();
+            for f in files.iter().filter(|f| is_screenshot(&f.name)) {
+                let ext = Path::new(&f.name)
+                    .extension()
+                    .map(|e| format!(".{}", e.to_string_lossy()))
+                    .unwrap_or_default();
+                let wanted = format!(
+                    "Screenshot {}{ext}",
+                    local(f.modified).format("%Y-%m-%d %H.%M.%S")
+                );
+                if wanted == f.name {
+                    continue;
+                }
+                let target = planner.free_name(dir, &wanted);
+                let new_name = target.file_name().unwrap().to_string_lossy().to_string();
+                planner.steps.push(Step::Rename {
+                    path: f.path.clone(),
+                    new_name: new_name.clone(),
+                });
+                items.push((new_name, Some(format!("was {}", f.name))));
+            }
+            built.moves = planner.moves();
+            built.unchanged = files.len() as u64 - built.moves;
+            built.title = format!("Rename screenshots in {folder_name} by date");
+            if !items.is_empty() {
+                built.groups.push(PlanGroup {
+                    folder: "Screenshots".into(),
+                    count: items.len() as u64,
+                    samples: sample(&items),
+                });
+            }
+            built.plan = Plan {
+                summary: built.title.clone(),
+                steps: planner.steps,
+            };
+        }
+    }
+    built
+}
+
+fn sample(items: &[(String, Option<String>)]) -> Vec<Sample> {
+    let mut out: Vec<Sample> = items
+        .iter()
+        .take(3)
+        .map(|(name, note)| Sample {
+            name: name.clone(),
+            note: note.clone(),
+        })
+        .collect();
+    if items.len() > 3 {
+        out.push(Sample {
+            name: format!("{} more", thousands(items.len() as u64 - 3)),
+            note: None,
+        });
+    }
+    out
+}
+
+/// Tracks names already taken on disk or earlier in the plan, so no step ever
+/// targets an existing file. Clashes get " (2)", " (3)" and so on.
+struct Planner {
+    taken: HashSet<PathBuf>,
+    created: HashSet<PathBuf>,
+    steps: Vec<Step>,
+    new_folders: u64,
+}
+
+impl Planner {
+    fn new(_dir: &Path) -> Self {
+        Self {
+            taken: HashSet::new(),
+            created: HashSet::new(),
+            steps: Vec::new(),
+            new_folders: 0,
+        }
+    }
+
+    fn ensure_folder(&mut self, path: &Path) {
+        if self.created.insert(path.to_path_buf()) && !path.exists() {
+            self.new_folders += 1;
+            self.steps.push(Step::CreateFolder {
+                path: path.to_path_buf(),
+            });
+        }
+    }
+
+    fn free_name(&mut self, dir: &Path, name: &str) -> PathBuf {
+        let p = Path::new(name);
+        let stem = p
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let ext = p
+            .extension()
+            .map(|e| format!(".{}", e.to_string_lossy()))
+            .unwrap_or_default();
+        let mut candidate = dir.join(name);
+        let mut n = 2;
+        while self.taken.contains(&key(&candidate)) || candidate.symlink_metadata().is_ok() {
+            candidate = dir.join(format!("{stem} ({n}){ext}"));
+            n += 1;
+        }
+        self.taken.insert(key(&candidate));
+        candidate
+    }
+
+    fn moves(&self) -> u64 {
+        self.steps
+            .iter()
+            .filter(|s| !matches!(s, Step::CreateFolder { .. }))
+            .count() as u64
+    }
+}
+
+/// Windows and macOS file systems usually ignore case, so "A.pdf" and "a.pdf" clash.
+fn key(p: &Path) -> PathBuf {
+    PathBuf::from(p.to_string_lossy().to_lowercase())
+}
+
+pub fn human_bytes(bytes: u64) -> String {
+    let b = bytes as f64;
+    if b >= 1e9 {
+        format!("{:.1} GB", b / 1e9)
+    } else if b >= 1e7 {
+        format!("{:.0} MB", b / 1e6)
+    } else if b >= 1e6 {
+        format!("{:.1} MB", b / 1e6)
+    } else if b >= 1e3 {
+        format!("{:.0} KB", b / 1e3)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+pub fn thousands(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str, files: &[&str]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("tidy-skills-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for f in files {
+            fs::write(dir.join(f), b"x").unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn sorts_by_type_and_avoids_clashes() {
+        let dir = folder(
+            "sort",
+            &["a.pdf", "b.PNG", "notes", "setup.exe", ".hidden.pdf"],
+        );
+        fs::create_dir_all(dir.join("PDFs")).unwrap();
+        fs::write(dir.join("PDFs").join("a.pdf"), b"old").unwrap();
+        let built = build_for(&dir, Skill::SortByType).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(built.moves, 3);
+        assert_eq!(built.unchanged, 1, "the file with no extension stays");
+        assert_eq!(built.new_folders, 2, "PDFs already exists");
+        assert_eq!(built.clashes.len(), 1);
+        assert_eq!(built.clashes[0].to, "PDFs/a (2).pdf");
+        assert_eq!(built.groups[0].folder, "Images");
+        assert!(built.plan.steps.iter().any(|s| matches!(
+            s,
+            Step::Move { to, .. } if to.ends_with("PDFs/a (2).pdf")
+        )));
+    }
+
+    #[test]
+    fn renames_screenshots_only() {
+        let dir = folder(
+            "shots",
+            &["Screenshot 1.png", "photo.jpg", "Screen Shot x.txt"],
+        );
+        let built = build_for(&dir, Skill::RenameScreenshots).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(built.moves, 1);
+        match &built.plan.steps[0] {
+            Step::Rename { new_name, .. } => assert!(new_name.starts_with("Screenshot 20")),
+            s => panic!("unexpected {s:?}"),
+        }
+    }
+
+    #[test]
+    fn read_only_skills_have_no_steps() {
+        let dir = folder("ro", &["a.zip", "b.txt"]);
+        let largest = build_for(&dir, Skill::LargestFiles).unwrap();
+        let oldest = build_for(&dir, Skill::OldestFiles).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(largest.plan.steps.is_empty() && oldest.plan.steps.is_empty());
+        assert_eq!(largest.groups[0].count, 2);
+    }
+
+    #[test]
+    fn snapshot_counts_types() {
+        let dir = folder("snap", &["a.pdf", "b.pdf", "c.jpg", "d.xyz"]);
+        let s = snapshot(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(s.files, 4);
+        assert_eq!(s.by_type[0].label, "Images");
+        assert_eq!(s.by_type.last().unwrap().label, "Other");
+        assert!(
+            s.summary.starts_with("Most are PDFs and images"),
+            "{}",
+            s.summary
+        );
+    }
+
+    #[test]
+    fn formats_numbers() {
+        assert_eq!(thousands(1184), "1,184");
+        assert_eq!(thousands(12), "12");
+        assert_eq!(human_bytes(2_500_000_000), "2.5 GB");
+    }
+}

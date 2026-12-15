@@ -18,7 +18,15 @@ pnpm tauri dev
 ```
 
 The first run compiles every Rust dependency, so it is slower than later ones.
-For now you'll see Tauri's starter screen: Tidy's own UI hasn't been built yet.
+
+On first launch Tidy looks for a GGUF model that is already on your computer, so you don't download one twice. It checks:
+
+- the llama.cpp cache (`LLAMA_CACHE`, `~/Library/Caches/llama.cpp` on macOS, `%LOCALAPPDATA%\llama.cpp` on Windows, `~/.cache/llama.cpp`)
+- the Hugging Face cache (`HF_HUB_CACHE`, `HF_HOME/hub` or `~/.cache/huggingface/hub`), which is where newer `llama-server -hf` builds save models
+- LM Studio (`~/.lmstudio/models`, `~/.cache/lm-studio/models`)
+- Ollama (`OLLAMA_MODELS` or `~/.ollama/models`)
+
+If it finds one, you can use it or download the recommended model instead. You can also pick any `.gguf` file, and change the model later in Settings.
 
 ## 3. Run the checks
 
@@ -31,27 +39,25 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test   --manifest-path src-tauri/Cargo.toml
 ```
 
-## 4. Fetch llama-server (only for work on the `llm` module)
+## 4. Fetch llama-server (needed for typed requests)
 
 ```bash
 ./scripts/fetch-llama-server.sh          # macOS (Apple Silicon) / Linux
 .\scripts\fetch-llama-server.ps1         # Windows
 ```
 
-This installs a pinned, checksum-verified build into `src-tauri/binaries/`. The app doesn't start it yet.
+This installs a pinned, checksum-verified build into `src-tauri/binaries/`. In development Tidy starts it from there; it also finds `llama-server` on your `PATH` or in Homebrew's folders.
 Intel Macs have no prebuilt binary, so build [llama.cpp](https://github.com/ggml-org/llama.cpp) from source.
 
-## Working on the UI without the Rust core
+## Where Tidy keeps its data
 
-The screens can run in a normal browser with mock data, which is faster for UI work:
+Everything stays in the app data folder (for example `~/Library/Application Support/io.github.umair13adil.tidy/` on macOS):
 
-```bash
-pnpm dev        # then open http://localhost:1420
-```
+- `settings.json`: the folders Tidy may use and the chosen model file
+- `models/`: models Tidy downloaded itself
+- `journal/<run-id>/run.json` and `steps.jsonl`: one folder per run. `run.json` holds the request, what the model picked, the plan, your approval and the result. `steps.jsonl` records each file step before and after it runs, so Undo works even after a crash. History reads these files.
 
-The mock lives in `src/lib/mock.ts`. It walks the whole first-run flow (welcome, pick a folder, snapshot, preview, apply, undo) and simulates the model download in about 40 seconds. Add `?model=failed`, `?model=disk` or `?model=basic` to the URL to see the other AI model states. Nothing in the mock touches your files.
-
-The screens only talk to Tidy through the `TidyService` interface in `src/lib/service.ts`. As each Rust command lands, replace the matching mock method with an `invoke()` call in `src/lib/api.ts`.
+The UI needs the Rust core (it calls Tauri commands), so run it with `pnpm tauri dev`, not in a plain browser.
 
 ## Where to go next
 

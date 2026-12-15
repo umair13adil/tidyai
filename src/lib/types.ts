@@ -1,5 +1,5 @@
-// UI-side types for the screens. These mirror what the Rust core will expose
-// as its commands land; until then the mock service in `service.ts` fills them.
+// Types returned by Tidy's Rust commands (src-tauri/src/app.rs). Field names
+// match the camelCase JSON that serde produces.
 
 export interface Hardware {
   /** Short machine label, e.g. "this PC" or "your Mac". */
@@ -17,6 +17,20 @@ export interface ModelInfo {
   contextTokens: number;
   backend: string;
   tier: ModelTier;
+  /** The model file in use. Null until one is chosen or downloaded. */
+  path: string | null;
+}
+
+/** A GGUF model file already on this computer, found by `detect_models`. */
+export interface FoundModel {
+  path: string;
+  name: string;
+  quant: string | null;
+  sizeBytes: number;
+  /** Which tool downloaded it, such as "llama.cpp cache" or "LM Studio". */
+  source: string;
+  /** True for the model Tidy would download for this computer anyway. */
+  recommended: boolean;
 }
 
 export type ModelStatus =
@@ -38,7 +52,6 @@ export interface SuggestedFolder {
   name: string;
   path: string;
   note: string;
-  fileCount: number;
   suggested: boolean;
 }
 
@@ -52,7 +65,7 @@ export interface FolderSnapshot {
   path: string;
   files: number;
   totalBytes: number;
-  oldest: string;
+  oldest: string | null;
   summary: string;
   byType: TypeCount[];
 }
@@ -80,6 +93,7 @@ export interface NameClash {
 
 export interface PlanPreview {
   id: string;
+  skill: SuggestionId;
   title: string;
   /** Short name of the task, for the breadcrumb. */
   label: string;
@@ -101,23 +115,43 @@ export interface RunResult {
   folderName: string;
 }
 
-export type RunStatus = "done" | "undone" | "read_only";
+export type RunStatus = "running" | "done" | "undone" | "read_only";
+
+/** One line of a run's trace: request, model choice, plan, approval, result. */
+export interface TraceEntry {
+  label: string;
+  detail: string;
+  /** Unix seconds. */
+  at: number;
+}
+
+export type StepState = "pending" | "done" | "skipped" | "undone";
 
 export interface HistoryStep {
   op: "create folder" | "move" | "rename";
   detail: string;
+  state: StepState;
+  error?: string;
 }
 
+/** A run as saved in Tidy's journal on disk. */
 export interface HistoryRun {
   id: string;
   title: string;
   kind: SuggestionId;
-  when: string;
-  day: "today" | "earlier";
+  folder: string;
   folderName: string;
-  summary: string;
+  /** Unix seconds. */
+  startedAt: number;
+  finishedAt: number | null;
+  undoneAt: number | null;
+  /** What the user typed, for runs that came from Ask Tidy. */
+  request: string | null;
   status: RunStatus;
-  undoneOn?: string;
+  moved: number;
+  skipped: number;
+  newFolders: number;
+  trace: TraceEntry[];
   steps: HistoryStep[];
   totalSteps: number;
 }
@@ -134,4 +168,9 @@ export interface Settings {
   historyDays: number;
   historyBytes: number;
   version: string;
+}
+
+export interface LaunchInfo {
+  firstRun: boolean;
+  folders: AllowedFolder[];
 }

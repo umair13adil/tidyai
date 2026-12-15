@@ -1,22 +1,56 @@
 import { useEffect, useState } from "react";
 import { Icon, Logo } from "../components/Icon";
-import { formatBytes, tidy } from "../lib/service";
-import type { Hardware, ModelInfo } from "../lib/types";
+import { ModelPicker } from "../components/ModelPicker";
+import { chooseModelFile, errorText, formatBytes, tidy } from "../lib/service";
+import type { FoundModel, Hardware, ModelInfo } from "../lib/types";
 
-/** First launch. The only question here is consent to download the model. */
+/**
+ * First launch. Tidy first looks for a model that is already on this computer
+ * (llama.cpp, Hugging Face, LM Studio or Ollama). If it finds one, the user can
+ * use it or download the recommended one instead. Otherwise the only question
+ * is consent to download.
+ */
 export function Welcome({ onStart }: { onStart: () => void }) {
   const [hw, setHw] = useState<Hardware | null>(null);
   const [model, setModel] = useState<ModelInfo | null>(null);
+  const [found, setFound] = useState<FoundModel[] | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    tidy.getHardware().then(setHw);
-    tidy.getModel().then(setModel);
+    tidy.getHardware().then(setHw).catch(() => {});
+    tidy.getModel().then(setModel).catch(() => {});
+    tidy
+      .detectModels()
+      .then((list) => {
+        setFound(list);
+        setSelected(list[0]?.path ?? null);
+      })
+      .catch(() => setFound([]));
   }, []);
 
-  function start() {
-    tidy.startModelDownload();
-    onStart();
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      onStart();
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
   }
+
+  const download = () => run(() => tidy.startModelDownload());
+  const useSelected = () => run(() => tidy.useModel(selected!));
+  async function pickFile() {
+    const path = await chooseModelFile();
+    if (path) await run(() => tidy.useModel(path));
+  }
+
+  const haveModels = found !== null && found.length > 0;
+  const downloadSize = model ? formatBytes(model.sizeBytes) : "about 2.5 GB";
 
   return (
     <main className="welcome">
@@ -30,35 +64,69 @@ export function Welcome({ onStart }: { onStart: () => void }) {
           <Icon name="chip" size={20} />
           <span>
             <strong>Set up for {hw?.machine ?? "this computer"}:</strong>{" "}
-            <span className="muted">
-              {hw ? `${hw.memoryGb} GB memory${hw.gpu ? `, ${hw.gpu}` : ""}.` : "checking…"}
-            </span>
+            <span className="muted">{hw ? `${hw.memoryGb} GB memory${hw.gpu ? `, ${hw.gpu}` : ""}.` : "checking…"}</span>
           </span>
         </div>
-        <div className="setup-line">
-          <Icon name="download" size={20} />
-          <span>
-            <strong>First, Tidy downloads its AI model:</strong>{" "}
-            <span className="muted">
-              {model ? formatBytes(model.sizeBytes) : "about 2.5 GB"}, once. You can start using Tidy while it downloads.
+        {found === null && (
+          <div className="setup-line">
+            <Icon name="search" size={20} />
+            <span className="muted">Checking for AI models already on this computer…</span>
+          </div>
+        )}
+        {found !== null && !haveModels && (
+          <div className="setup-line">
+            <Icon name="download" size={20} />
+            <span>
+              <strong>First, Tidy downloads its AI model:</strong>{" "}
+              <span className="muted">{downloadSize}, once. You can start using Tidy while it downloads.</span>
             </span>
-          </span>
-        </div>
+          </div>
+        )}
+        {haveModels && (
+          <>
+            <div className="setup-line">
+              <Icon name="check" size={20} />
+              <span>
+                <strong>
+                  Found {found.length === 1 ? "an AI model" : `${found.length} AI models`} on this computer.
+                </strong>{" "}
+                <span className="muted">Tidy can use {found.length === 1 ? "it" : "one of them"}, so there is nothing to download.</span>
+              </span>
+            </div>
+            <ModelPicker models={found} selected={selected} onSelect={setSelected} />
+          </>
+        )}
         {hw && hw.memoryGb < 8 && (
           <div className="setup-line">
             <Icon name="info" size={20} />
             <span className="muted">
-              Your computer has {hw.memoryGb} GB of memory, so Tidy will use a smaller AI model. Simple requests work best.
+              Your computer has {hw.memoryGb} GB of memory, so Tidy recommends a smaller AI model. Simple requests work best.
             </span>
           </div>
         )}
       </section>
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      )}
       <div className="stack" style={{ alignItems: "center", gap: 14 }}>
-        <button type="button" className="btn btn-primary btn-lg" onClick={start} autoFocus>
-          Get started
-        </button>
-        <button type="button" className="link-btn">
-          I already have a model file
+        {haveModels ? (
+          <>
+            <button type="button" className="btn btn-primary btn-lg" onClick={useSelected} disabled={busy || !selected} autoFocus>
+              Use this model
+            </button>
+            <button type="button" className="link-btn" onClick={download} disabled={busy}>
+              Download {model?.name ?? "the recommended model"} instead ({downloadSize})
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn btn-primary btn-lg" onClick={download} disabled={busy || found === null} autoFocus>
+            Get started
+          </button>
+        )}
+        <button type="button" className="link-btn" onClick={pickFile} disabled={busy}>
+          {haveModels ? "Choose a different .gguf file" : "I already have a model file"}
         </button>
       </div>
       <div className="promises small">

@@ -1,24 +1,46 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon, Logo, type IconName } from "../components/Icon";
 import { DownloadBar } from "../components/ui";
-import { tidy } from "../lib/service";
+import { chooseFolder, errorText, tidy } from "../lib/service";
 import type { SuggestedFolder } from "../lib/types";
 
 const folderIcons: Record<string, IconName> = { downloads: "download", desktop: "desktop", documents: "file" };
+const iconFor = (name: string): IconName => folderIcons[name.toLowerCase()] ?? "folder";
 const isMac = /Mac/i.test(navigator.userAgent);
 
 /** Second first-run step: one folder, asked for at the moment it is needed. */
-export function PickFolder({ onPicked }: { onPicked: (folder: SuggestedFolder) => void }) {
+export function PickFolder({ onPicked }: { onPicked: (path: string) => void }) {
   const [folders, setFolders] = useState<SuggestedFolder[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [explainer, setExplainer] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    tidy.suggestedFolders().then((list) => {
-      setFolders(list);
-      setSelected(list.find((f) => f.suggested)?.id ?? list[0]?.id ?? null);
-    });
+    tidy
+      .suggestedFolders()
+      .then((list) => {
+        setFolders(list);
+        setSelected(list.find((f) => f.suggested)?.id ?? list[0]?.id ?? null);
+      })
+      .catch((err) => setError(errorText(err)));
   }, []);
+
+  /** Adds the folder to Tidy's allowed list, then opens it. */
+  async function add(path: string) {
+    setError(null);
+    try {
+      await tidy.addFolder(path);
+      onPicked(path);
+    } catch (err) {
+      setExplainer(false);
+      setError(errorText(err));
+    }
+  }
+
+  async function chooseOther() {
+    const path = await chooseFolder();
+    if (path) await add(path);
+  }
 
   const folder = folders.find((f) => f.id === selected);
 
@@ -27,7 +49,7 @@ export function PickFolder({ onPicked }: { onPicked: (folder: SuggestedFolder) =
     // macOS shows its own prompt for Downloads, Desktop and Documents. An OS
     // prompt with no context gets denied, so Tidy explains it first.
     if (isMac) setExplainer(true);
-    else onPicked(folder);
+    else add(folder.path);
   }
 
   return (
@@ -47,14 +69,14 @@ export function PickFolder({ onPicked }: { onPicked: (folder: SuggestedFolder) =
           <button key={f.id} type="button" className="folder-card" aria-pressed={selected === f.id} onClick={() => setSelected(f.id)}>
             <div className="row" style={{ width: "100%", justifyContent: "space-between" }}>
               <span className="tile-icon" style={{ width: 44, height: 44 }}>
-                <Icon name={folderIcons[f.id] ?? "folder"} size={22} />
+                <Icon name={iconFor(f.name)} size={22} />
               </span>
               {f.suggested && <span className="pill">Suggested</span>}
             </div>
             <span className="name">{f.name}</span>
             <span className="small">{f.path}</span>
             <span className="muted" style={{ fontSize: 14 }}>
-              {f.note} {f.fileCount.toLocaleString()} files.
+              {f.note}
             </span>
           </button>
         ))}
@@ -63,11 +85,16 @@ export function PickFolder({ onPicked }: { onPicked: (folder: SuggestedFolder) =
         <button type="button" className="btn btn-primary" onClick={useFolder} disabled={!folder} style={{ padding: "0 28px" }}>
           Use {folder?.name ?? "this folder"}
         </button>
-        <button type="button" className="btn">
+        <button type="button" className="btn" onClick={chooseOther}>
           <Icon name="folder" />
           Choose another folder…
         </button>
       </div>
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      )}
       <p className="row small" style={{ gap: 8 }}>
         <Icon name="shield" size={16} />
         Tidy only reads and moves files there after you approve a plan. Nothing is ever deleted.
@@ -75,7 +102,7 @@ export function PickFolder({ onPicked }: { onPicked: (folder: SuggestedFolder) =
       <div className="spacer" />
       <DownloadBar />
       {explainer && folder && (
-        <MacExplainer folderName={folder.name} onBack={() => setExplainer(false)} onContinue={() => onPicked(folder)} />
+        <MacExplainer folderName={folder.name} onBack={() => setExplainer(false)} onContinue={() => add(folder.path)} />
       )}
     </main>
   );
