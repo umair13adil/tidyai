@@ -13,8 +13,10 @@
     "windows": [
       {
         "title": "Tidy",
-        "width": 800,
-        "height": 600
+        "width": 1120,
+        "height": 780,
+        "minWidth": 900,
+        "minHeight": 640
       }
     ],
     "security": {

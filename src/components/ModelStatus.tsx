@@ -1,0 +1,193 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { downloadPercent, formatBytes, formatTimeLeft, tidy, useModelStatus } from "../lib/service";
+import type { ModelInfo, ModelStatus } from "../lib/types";
+import { Icon, type IconName } from "./Icon";
+import { ProgressBar } from "./ui";
+
+function useModelInfo(status: ModelStatus) {
+  const [info, setInfo] = useState<ModelInfo | null>(null);
+  // Re-read when the state changes, since "Use the smaller model" switches tiers.
+  useEffect(() => {
+    tidy.getModel().then(setInfo);
+  }, [status.state]);
+  return info;
+}
+
+/** Compact status at the bottom of the sidebar. */
+export function SidebarModelCard() {
+  const status = useModelStatus();
+  const info = useModelInfo(status);
+  switch (status.state) {
+    case "ready":
+      return (
+        <div className="model-card ready">
+          <span className="dot" />
+          <div>
+            <div style={{ fontWeight: 600 }}>AI model ready</div>
+            <div className="muted" style={{ fontSize: 12 }}>
+              {info ? `${info.name.replace(" Instruct", "")} · ${info.backend.startsWith("GPU") ? "on GPU" : "on CPU"}` : ""}
+            </div>
+          </div>
+        </div>
+      );
+    case "downloading": {
+      const pct = downloadPercent(status);
+      return (
+        <div className="model-card">
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <strong>AI model</strong>
+            <span className="muted">{status.paused ? "Paused" : `${pct}%`}</span>
+          </div>
+          <div className="row">
+            <ProgressBar value={pct} label="AI model download" />
+          </div>
+          <div className="muted" style={{ fontSize: 12 }}>
+            Suggestions work now
+          </div>
+        </div>
+      );
+    }
+    case "warming_up":
+      return (
+        <div className="model-card">
+          <strong>Getting the AI model ready</strong>
+          <div className="row">
+            <ProgressBar value={null} label="AI model warm-up" />
+          </div>
+        </div>
+      );
+    case "failed":
+    case "low_disk":
+      return (
+        <div className="model-card problem">
+          <strong>{status.state === "failed" ? "AI model download failed" : "Not enough disk space"}</strong>
+          <div className="muted" style={{ fontSize: 12 }}>
+            See Settings. Suggestions still work.
+          </div>
+        </div>
+      );
+    default:
+      return null;
+  }
+}
+
+interface PanelContent {
+  tag: string;
+  tagClass: string;
+  icon: IconName;
+  title: string;
+  text: string;
+}
+
+/** Full status card with its actions, shown in Settings › AI model. */
+export function ModelStatusPanel() {
+  const status = useModelStatus();
+  const info = useModelInfo(status);
+  let c: PanelContent;
+  let extra: ReactNode = null;
+  let actions: ReactNode = null;
+
+  switch (status.state) {
+    case "not_started":
+      c = { tag: "Not downloaded", tagClass: "neutral", icon: "download", title: "AI model not downloaded", text: "Tidy needs it for typed requests. The suggestions work without it." };
+      actions = (
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => tidy.startModelDownload()}>
+          Download {info ? formatBytes(info.sizeBytes) : ""}
+        </button>
+      );
+      break;
+    case "downloading": {
+      const pct = downloadPercent(status);
+      c = {
+        tag: status.paused ? "Paused" : "Downloading",
+        tagClass: "",
+        icon: "download",
+        title: "Downloading the AI model",
+        text: `${formatBytes(status.downloadedBytes)} of ${formatBytes(status.totalBytes)} · ${status.paused ? "paused" : formatTimeLeft(status.secondsLeft)}. Resumes on its own if the connection drops.`,
+      };
+      extra = (
+        <div className="row">
+          <ProgressBar value={pct} label="AI model download" />
+        </div>
+      );
+      actions = (
+        <button type="button" className="btn btn-sm" onClick={() => tidy.pauseModelDownload(!status.paused)}>
+          <Icon name={status.paused ? "play" : "pause"} />
+          {status.paused ? "Resume" : "Pause"}
+        </button>
+      );
+      break;
+    }
+    case "warming_up":
+      c = { tag: "Warming up", tagClass: "", icon: "sparkle", title: "Getting the AI model ready", text: "Loading it into memory and running a quick test. This takes about 15 seconds." };
+      extra = (
+        <div className="row">
+          <ProgressBar value={null} label="AI model warm-up" />
+        </div>
+      );
+      break;
+    case "ready":
+      c =
+        info?.tier === "basic"
+          ? { tag: "Basic mode", tagClass: "slate", icon: "info", title: "Using a smaller AI model", text: `Your computer has limited memory, so Tidy uses ${info.name.replace(" Instruct", "")}. Simple requests work best.` }
+          : { tag: "Ready", tagClass: "", icon: "check", title: "AI model ready", text: `${info?.name ?? "The model"} · running on the ${info?.backend ?? "GPU"}. Typed requests are switched on.` };
+      break;
+    case "failed":
+      c = { tag: "Failed", tagClass: "danger", icon: "alert", title: "Couldn’t download the AI model", text: `${status.message} Check your connection. The suggestions still work.` };
+      actions = (
+        <>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => tidy.retryModelDownload()}>
+            Try again
+          </button>
+          <button type="button" className="btn btn-sm">
+            Pick a model file
+          </button>
+        </>
+      );
+      break;
+    case "low_disk": {
+      const short = status.neededBytes - status.freeBytes;
+      c = {
+        tag: "Low disk space",
+        tagClass: "warn",
+        icon: "disk",
+        title: "Not enough disk space",
+        text: `Tidy needs ${formatBytes(status.neededBytes)} free and this drive has ${formatBytes(status.freeBytes)}. Free up ${formatBytes(short)}, or use the smaller model (${formatBytes(status.smallerModelBytes)}).`,
+      };
+      actions = (
+        <>
+          <button type="button" className="btn btn-sm">
+            Check again
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => tidy.useSmallerModel()}>
+            Use the smaller model
+          </button>
+        </>
+      );
+      break;
+    }
+  }
+
+  return (
+    <div className={`state-card ${status.state}`} aria-live="polite">
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <span className="tile-icon">
+          <Icon name={c.icon} size={20} />
+        </span>
+        <span className={`pill ${c.tagClass}`}>{c.tag}</span>
+      </div>
+      <h3 className="h2" style={{ margin: 0 }}>
+        {c.title}
+      </h3>
+      <p className="muted" style={{ fontSize: 14 }}>
+        {c.text}
+      </p>
+      {extra}
+      {actions && (
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          {actions}
+        </div>
+      )}
+    </div>
+  );
+}

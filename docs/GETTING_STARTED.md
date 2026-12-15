@@ -41,6 +41,18 @@ cargo test   --manifest-path src-tauri/Cargo.toml
 This installs a pinned, checksum-verified build into `src-tauri/binaries/`. The app doesn't start it yet.
 Intel Macs have no prebuilt binary, so build [llama.cpp](https://github.com/ggml-org/llama.cpp) from source.
 
+## Working on the UI without the Rust core
+
+The screens can run in a normal browser with mock data, which is faster for UI work:
+
+```bash
+pnpm dev        # then open http://localhost:1420
+```
+
+The mock lives in `src/lib/mock.ts`. It walks the whole first-run flow (welcome, pick a folder, snapshot, preview, apply, undo) and simulates the model download in about 40 seconds. Add `?model=failed`, `?model=disk` or `?model=basic` to the URL to see the other AI model states. Nothing in the mock touches your files.
+
+The screens only talk to Tidy through the `TidyService` interface in `src/lib/service.ts`. As each Rust command lands, replace the matching mock method with an `invoke()` call in `src/lib/api.ts`.
+
 ## Where to go next
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the pieces fit together

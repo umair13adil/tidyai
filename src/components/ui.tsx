@@ -1,0 +1,123 @@
+import { useState, type FormEvent } from "react";
+import { downloadPercent, formatTimeLeft, useModelStatus } from "../lib/service";
+import type { Suggestion, SuggestionId } from "../lib/types";
+import { Icon, type IconName } from "./Icon";
+
+export function ProgressBar({ value, label }: { value: number | null; label: string }) {
+  if (value === null) {
+    return (
+      <div className="progress indeterminate" role="progressbar" aria-label={label}>
+        <span />
+      </div>
+    );
+  }
+  return (
+    <div className="progress" role="progressbar" aria-label={label} aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}>
+      <span style={{ width: `${value}%` }} />
+    </div>
+  );
+}
+
+/** Slim bar shown on first-run screens while the model downloads. */
+export function DownloadBar() {
+  const status = useModelStatus();
+  if (status.state !== "downloading") return null;
+  const pct = downloadPercent(status);
+  return (
+    <div className="download-bar">
+      <Icon name="download" />
+      <strong>AI model {pct}%</strong>
+      <ProgressBar value={pct} label="AI model download" />
+      <span className="muted">{status.paused ? "paused" : formatTimeLeft(status.secondsLeft)}</span>
+    </div>
+  );
+}
+
+export const suggestionIcons: Record<SuggestionId, IconName> = {
+  sort_by_type: "grid",
+  group_by_month: "calendar",
+  largest_files: "bars",
+  rename_screenshots: "rename",
+};
+
+export function SuggestionCard({ suggestion, onPick, disabled }: { suggestion: Suggestion; onPick: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" className="suggestion" onClick={onPick} disabled={disabled}>
+      <span className="tile-icon">
+        <Icon name={suggestionIcons[suggestion.id]} size={20} />
+      </span>
+      <span className="stack" style={{ gap: 2, minWidth: 0 }}>
+        <span className="title">{suggestion.title}</span>
+        <span className="small">{suggestion.detail}</span>
+      </span>
+    </button>
+  );
+}
+
+/**
+ * The "Ask Tidy" box. Typed requests need the AI model, so until it is ready the
+ * box explains why and points back at the suggestions, which work without it.
+ */
+export function RequestBox({ folderName, onSubmit }: { folderName: string; onSubmit: (text: string) => Promise<void> }) {
+  const status = useModelStatus();
+  const ready = status.state === "ready";
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  let note = "The AI model is ready. Describe what you want, and Tidy will show a preview first.";
+  if (status.state === "downloading") {
+    note = `The AI model is still downloading (${downloadPercent(status)}%). You can use the suggestions above right now.`;
+  } else if (status.state === "warming_up") {
+    note = "The AI model is getting ready. This takes about 15 seconds.";
+  } else if (!ready) {
+    note = "Typed requests need the AI model. The suggestions above work without it.";
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!ready || !text.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onSubmit(text.trim());
+      setText("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="stack" style={{ gap: 8 }} onSubmit={submit}>
+      <label htmlFor="request" className="h2" style={{ fontSize: 14 }}>
+        Ask Tidy
+      </label>
+      <div className={`request-box${ready ? "" : " waiting"}`}>
+        <Icon name="sparkle" />
+        <input
+          id="request"
+          value={text}
+          onChange={(e) => setText(e.currentTarget.value)}
+          placeholder={ready ? "Try: rename my screenshots by date" : `Ask Tidy to do something with ${folderName}`}
+          disabled={!ready || busy}
+          aria-describedby="request-note"
+          autoComplete="off"
+        />
+        <button type="submit" className="send-btn" aria-label="Send" disabled={!ready || busy || !text.trim()}>
+          <Icon name="send" />
+        </button>
+      </div>
+      {error ? (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      ) : (
+        <p id="request-note" className="small" aria-live="polite">
+          {busy ? "Working out a plan…" : note}
+        </p>
+      )}
+    </form>
+  );
+}
