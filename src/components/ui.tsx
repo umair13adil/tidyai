@@ -37,6 +37,7 @@ export const suggestionIcons: Record<SuggestionId, IconName> = {
   sort_by_type: "grid",
   group_by_month: "calendar",
   largest_files: "bars",
+  oldest_files: "clock",
   rename_screenshots: "rename",
 };
 
