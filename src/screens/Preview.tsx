@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { errorText, tidy } from "../lib/service";
+import { countOf, errorText, tidy } from "../lib/service";
 import type { PlanPreview, RunResult } from "../lib/types";
 
 interface Props {
@@ -66,14 +66,14 @@ export function Preview({ plan, onCancel, onApplied }: Props) {
           </span>
         ) : (
           <span>
-            {verb === "rename" ? "Rename" : "Move"} <strong>{plan.moves.toLocaleString()} files</strong>
+            {verb === "rename" ? "Rename" : "Move"} <strong>{countOf(plan.moves, "file")}</strong>
             {plan.newFolders > 0 && (
               <>
                 {" "}
-                into <strong>{plan.newFolders} new folders</strong>
+                into <strong>{countOf(plan.newFolders, "new folder")}</strong>
               </>
             )}
-            . {plan.unchanged > 0 && `${plan.unchanged.toLocaleString()} files stay where they are. `}
+            . {plan.unchanged > 0 && `${countOf(plan.unchanged, "file")} ${plan.unchanged === 1 ? "stays" : "stay"} where ${plan.unchanged === 1 ? "it is" : "they are"}. `}
             <strong>Nothing is deleted.</strong>
           </span>
         )}
@@ -86,7 +86,7 @@ export function Preview({ plan, onCancel, onApplied }: Props) {
               <h2 id="before-title" className="h2">
                 Before
               </h2>
-              <span className="small">{plan.beforeTotal.toLocaleString()} files</span>
+              <span className="small">{countOf(plan.beforeTotal, "file")}</span>
             </header>
             <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
               {plan.before.map((f) => (
@@ -116,7 +116,7 @@ export function Preview({ plan, onCancel, onApplied }: Props) {
                     <Icon name={expanded ? "chev-down" : "chev-right"} size={16} />
                     <span className="fname">{g.folder}</span>
                     <span className="meta" style={{ fontWeight: 400 }}>
-                      {g.count.toLocaleString()} files
+                      {countOf(g.count, "file")}
                     </span>
                   </button>
                   {expanded && (
@@ -136,7 +136,7 @@ export function Preview({ plan, onCancel, onApplied }: Props) {
           </ul>
           {plan.unchanged > 0 && plan.newFolders > 0 && (
             <div className="small">
-              {plan.unchanged.toLocaleString()} files stay in {plan.folderName}
+              {countOf(plan.unchanged, "file")} {plan.unchanged === 1 ? "stays" : "stay"} in {plan.folderName}
             </div>
           )}
         </section>

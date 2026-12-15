@@ -20,7 +20,7 @@
 ---
 
 > [!NOTE]
-> Tidy is in early development and there is no usable app yet. The core safety modules exist; the model connection, approval flow and UI are still being built. See [Status](#status).
+> Tidy is in early development. The app runs end to end (find or download a model, scan a folder, preview, apply, undo, history), but there are no signed installers yet. See [Status](#status).
 
 ## What is Tidy?
 
@@ -37,6 +37,50 @@ You'll be able to ask for things like:
 
 The model runs locally through [llama.cpp](https://github.com/ggml-org/llama.cpp), so your files and requests stay on your machine. The target is an ordinary laptop with **8 GB of RAM** and integrated graphics.
 
+## How it works
+
+These screenshots are from the running app on Linux, using a demo Downloads folder.
+
+### 1. Use a model you already have, or download one
+
+On first launch Tidy looks for GGUF models that are already on your computer: the llama.cpp cache (where `llama-server -hf` saves them), the Hugging Face cache, LM Studio and Ollama. If it finds one, you can use it right away or download the recommended model instead. Nothing is downloaded without asking.
+
+<p align="center"><img src="docs/screenshots/welcome-found-model.png" alt="Welcome screen: Tidy found Qwen3 4B in the llama.cpp cache and offers Use this model or Download instead" width="820"></p>
+
+### 2. Pick one folder
+
+Tidy only works in the folders you give it. Start with one and add more later in Settings.
+
+<p align="center"><img src="docs/screenshots/pick-folder.png" alt="Pick a folder: Downloads, Desktop or Documents, or choose another" width="820"></p>
+
+### 3. See what is in it, and get suggestions
+
+Tidy scans the folder without the AI model and suggests what it can do. You can click a suggestion or type a request in Ask Tidy.
+
+<p align="center"><img src="docs/screenshots/folder-snapshot.png" alt="Folder snapshot: 25 files, 1.5 GB, a breakdown by type and three suggestions" width="820"></p>
+
+### 4. Preview every change before anything happens
+
+Each plan is shown in full before it runs. Name clashes get a number instead of overwriting, and nothing is ever deleted.
+
+<p align="center"><img src="docs/screenshots/preview.png" alt="Preview: move 25 files into 7 new folders, before and after" width="820"></p>
+
+### 5. Apply, and undo if you change your mind
+
+<p align="center"><img src="docs/screenshots/done.png" alt="Done: moved 25 files into 7 folders, with an Undo all changes button" width="820"></p>
+
+### 6. History keeps every step
+
+Every request and run is saved on your computer: what you asked, which action the model picked, the plan, your approval and each file step. Any run can be undone from here.
+
+<p align="center"><img src="docs/screenshots/history.png" alt="History: a rename run expanded to show its trace and each rename step, plus an undone sort and a read-only search" width="820"></p>
+
+### 7. Settings
+
+Change the model, import a `.gguf` file, manage folders and clear history.
+
+<p align="center"><img src="docs/screenshots/settings.png" alt="Settings: allowed folders, privacy, AI model details and history" width="820"></p>
+
 ## Why a harness?
 
 Small local models make mistakes, and an agent with shell access can turn one mistake into lost files. Tidy's design assumes the model will sometimes be wrong and puts the safety in ordinary, testable code instead of in the prompt.
@@ -47,10 +91,10 @@ request ─▶ local model ─▶ plan (JSON) ─▶ policy check ─▶ preview
                                                                                       └─▶ undo
 ```
 
-- **Typed plans, not tool calls.** The model can only describe three operations: `create_folder`, `move` and `rename`. There is no delete and no shell, so a plan containing either fails to parse.
+- **The model picks, Rust plans.** The model's reply is held to a JSON schema that can only name one of Tidy's built-in actions (sort by type, group by month, rename screenshots, largest or oldest files). Rust code then builds the plan, which can only use three operations: `create_folder`, `move` and `rename`. There is no delete and no shell.
 - **One policy gate.** Every step is checked against the folders you allowed, with symlinks resolved, and again just before it runs.
 - **Human approval.** Nothing runs until you've seen the full list of changes.
-- **Journal first.** Each operation is recorded before it runs, so a run can be undone.
+- **Journal first.** Each operation is written to disk before it runs, so a run can be undone, even after a crash.
 - **No overwrites.** The executor refuses to replace an existing file.
 
 A plan looks like this:
@@ -69,13 +113,13 @@ A plan looks like this:
 
 | Part | Today | Still to do |
 |---|---|---|
-| Plan format (`agent`) | ✅ Typed steps, unknown operations rejected | Request → plan → preview loop |
-| Safety rules (`policy`) | ✅ Allowed folders with symlinks resolved, `..` blocking, name checks, step limit | Block system folders |
-| Execution (`executor`) | ✅ Create, move and rename without overwriting, policy re-checked before each step | Moves across drives |
-| Undo (`journal`) | ✅ In-memory record and undo steps | Save to disk, connect to the executor |
-| Tools (`tools`) | ✅ Folder summary | Organize, bulk rename, duplicates, large files |
-| Local model (`llm`) | System prompt and config only | Start llama-server, request plans |
-| Desktop UI | Typed command wrappers only | Chat, preview, history |
+| Model setup | ✅ Finds existing GGUF models (llama.cpp, Hugging Face, LM Studio, Ollama), resumable download with SHA-256 check, picks a smaller model under 8 GB | GPU detection on Windows and Linux |
+| Local model (`llm`) | ✅ Starts llama-server, routes typed requests with schema-constrained output | Multi-step requests |
+| Skills (`skills`) | ✅ Sort by type, group by month, rename screenshots, largest and oldest files | Duplicates, bulk rename by pattern |
+| Safety rules (`policy`) | ✅ Allowed folders with symlinks resolved, `..` blocking, name checks, step limit, checked at preview and again at apply | Block system folders |
+| Execution (`executor`) | ✅ Create, move and rename without overwriting | Moves across drives |
+| History and undo (`history`, `journal`) | ✅ Saved to disk per run with the request, model choice, plan and each step; undo from History | Remove empty folders on undo |
+| Desktop UI | ✅ Welcome, folder picker, snapshot, preview, done, history, settings | Installers, signing |
 
 ## Download
 
@@ -87,7 +131,7 @@ Prebuilt installers will be published on the [Releases](https://github.com/umair
 | macOS 12+ (Apple Silicon & Intel) | `.dmg` | Metal |
 | Linux | `.AppImage` / `.deb` | Vulkan or CPU |
 
-On first launch Tidy will download its default model (**Qwen3 4B, Q4_K_M**, about 2.5 GB) once. After that it will work fully offline.
+On first launch Tidy uses a model already on your computer if it finds one. Otherwise it downloads its default model (**Qwen3 4B, Q4_K_M**, about 2.5 GB) once, or Qwen3 1.7B on computers with less than 8 GB of memory. After that it works fully offline.
 
 ## Build from source
 

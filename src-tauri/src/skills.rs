@@ -117,6 +117,43 @@ const CATEGORY_ORDER: [&str; 7] = [
     "Audio",
 ];
 
+/// The date and time in a screenshot's name, as "YYYY-MM-DD HH.MM.SS".
+/// Handles "Screenshot 2026-12-01 at 09.14.22", "Screen Shot 2026-12-01 at
+/// 9.14.22 PM" and "Screenshot_2026-12-01-09-14-22".
+fn time_in_name(name: &str) -> Option<String> {
+    let stem = Path::new(name).file_stem()?.to_string_lossy().to_string();
+    let b = stem.as_bytes();
+    let start = (0..b.len().saturating_sub(9)).find(|&i| {
+        let w = &b[i..i + 10];
+        w.iter().enumerate().all(|(j, c)| {
+            if j == 4 || j == 7 {
+                *c == b'-'
+            } else {
+                c.is_ascii_digit()
+            }
+        })
+    })?;
+    let date = chrono::NaiveDate::parse_from_str(&stem[start..start + 10], "%Y-%m-%d").ok()?;
+    let rest = &stem[start + 10..];
+    let nums: Vec<u32> = rest
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|p| !p.is_empty())
+        .take(3)
+        .filter_map(|p| p.parse().ok())
+        .collect();
+    let [mut h, m, sec] = nums[..] else {
+        return None;
+    };
+    let upper = rest.to_uppercase();
+    if upper.contains("PM") && h < 12 {
+        h += 12;
+    } else if upper.contains("AM") && h == 12 {
+        h = 0;
+    }
+    let dt = date.and_hms_opt(h, m, sec)?;
+    Some(dt.format("%Y-%m-%d %H.%M.%S").to_string())
+}
+
 fn is_screenshot(name: &str) -> bool {
     let lower = name.to_lowercase();
     let image = matches!(category(name), Some("Images"));
@@ -461,10 +498,11 @@ fn build(dir: &Path, skill: Skill, files: &[FileInfo]) -> Built {
                     .extension()
                     .map(|e| format!(".{}", e.to_string_lossy()))
                     .unwrap_or_default();
-                let wanted = format!(
-                    "Screenshot {}{ext}",
-                    local(f.modified).format("%Y-%m-%d %H.%M.%S")
-                );
+                // Prefer the time already in the name: it is exact, while the
+                // modified time changes when a file is copied or synced.
+                let when = time_in_name(&f.name)
+                    .unwrap_or_else(|| local(f.modified).format("%Y-%m-%d %H.%M.%S").to_string());
+                let wanted = format!("Screenshot {when}{ext}");
                 if wanted == f.name {
                     continue;
                 }
@@ -683,5 +721,23 @@ mod tests {
         assert_eq!(thousands(1184), "1,184");
         assert_eq!(thousands(12), "12");
         assert_eq!(human_bytes(2_500_000_000), "2.5 GB");
+    }
+
+    #[test]
+    fn reads_the_time_in_screenshot_names() {
+        assert_eq!(
+            time_in_name("Screenshot 2026-12-01 at 09.14.22.png").as_deref(),
+            Some("2026-12-01 09.14.22")
+        );
+        assert_eq!(
+            time_in_name("Screen Shot 2026-12-01 at 9.14.22 PM.png").as_deref(),
+            Some("2026-12-01 21.14.22")
+        );
+        assert_eq!(
+            time_in_name("Screenshot_2026-12-01-09-14-22.png").as_deref(),
+            Some("2026-12-01 09.14.22")
+        );
+        assert_eq!(time_in_name("Screenshot 2026-12-01.png"), None);
+        assert_eq!(time_in_name("Screenshot 1.png"), None);
     }
 }

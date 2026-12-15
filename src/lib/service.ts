@@ -109,6 +109,11 @@ export function downloadPercent(status: ModelStatus): number {
   return Math.floor((status.downloadedBytes / status.totalBytes) * 100);
 }
 
+/** "1 file", "25 files" */
+export function countOf(n: number, noun: string): string {
+  return `${n.toLocaleString()} ${noun}${n === 1 ? "" : "s"}`;
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
   if (bytes >= 1e7) return `${Math.round(bytes / 1e6)} MB`;

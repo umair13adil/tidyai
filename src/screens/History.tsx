@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
 import { suggestionIcons } from "../components/ui";
-import { errorText, tidy } from "../lib/service";
+import { countOf, errorText, tidy } from "../lib/service";
 import type { HistoryRun, HistoryStep } from "../lib/types";
 
 function startOfToday(): number {
@@ -26,8 +26,8 @@ function summary(run: HistoryRun): string {
   if (run.status === "read_only") return "Looked only, nothing changed";
   if (run.status === "running") return "Didn’t finish. Undo puts back what moved.";
   const verb = run.kind === "rename_screenshots" ? "renamed" : "moved";
-  const parts = [`${run.moved.toLocaleString()} files ${verb}`];
-  if (run.newFolders > 0) parts.push(`${run.newFolders} new folders`);
+  const parts = [`${countOf(run.moved, "file")} ${verb}`];
+  if (run.newFolders > 0) parts.push(`${countOf(run.newFolders, "new folder")}`);
   if (run.skipped > 0) parts.push(`${run.skipped} skipped`);
   return parts.join(" · ");
 }
