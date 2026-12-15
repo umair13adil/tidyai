@@ -57,7 +57,7 @@ export interface FolderSnapshot {
   byType: TypeCount[];
 }
 
-export type SuggestionId = "sort_by_type" | "group_by_month" | "largest_files" | "rename_screenshots";
+export type SuggestionId = "sort_by_type" | "group_by_month" | "largest_files" | "oldest_files" | "rename_screenshots";
 
 export interface Suggestion {
   id: SuggestionId;

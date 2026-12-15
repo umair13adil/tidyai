@@ -143,6 +143,7 @@ const LABELS: Record<SuggestionId, string> = {
   sort_by_type: "Sort by file type",
   group_by_month: "Group by month",
   largest_files: "Largest files",
+  oldest_files: "Oldest files",
   rename_screenshots: "Rename screenshots by date",
 };
 
@@ -160,6 +161,29 @@ function planFor(folderId: string, kind: SuggestionId): PlanPreview {
   ];
   const base = { folderName: snap.name, before, beforeTotal: snap.files };
 
+  if (kind === "oldest_files") {
+    return {
+      ...base,
+      id: `${folderId}:${kind}`,
+      label: LABELS[kind],
+      title: `Oldest files in ${snap.name}`,
+      moves: 0,
+      newFolders: 0,
+      unchanged: snap.files,
+      groups: [
+        {
+          folder: `Oldest 20 files, from ${snap.oldest}`,
+          count: 20,
+          samples: [
+            { name: "bank-statement-03.pdf", note: snap.oldest },
+            { name: "setup-skype-7.4.exe", note: "May 2019" },
+            { name: "IMG_0001.jpg", note: "August 2019" },
+          ],
+        },
+      ],
+      clashes: [],
+    };
+  }
   if (kind === "largest_files") {
     return {
       ...base,
@@ -368,7 +392,8 @@ export const mockService: TidyService = {
     const text = request.toLowerCase();
     if (text.includes("rename") || text.includes("screenshot")) return planFor(folderId, "rename_screenshots");
     if (text.includes("month") || text.includes("date")) return planFor(folderId, "group_by_month");
-    if (text.includes("large") || text.includes("big")) return planFor(folderId, "largest_files");
+    if (text.includes("old") || text.includes("earliest")) return planFor(folderId, "oldest_files");
+    if (text.includes("large") || text.includes("big") || text.includes("space")) return planFor(folderId, "largest_files");
     if (text.includes("type") || text.includes("sort")) return planFor(folderId, "sort_by_type");
     throw new Error("Tidy couldn't turn that into a plan. Try one of the suggestions, or say which files and what to do with them.");
   },
