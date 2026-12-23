@@ -1,8 +1,8 @@
 [package]
 name = "tidy"
-version = "0.1.0"
+version = "1.0.0"
 description = "A local-first agent harness that organizes files safely with a small local model"
-authors = ["The Tidy Contributors"]
+authors = ["The TidyAI Contributors"]
 license = "Apache-2.0"
 repository = "https://github.com/umair13adil/tidyai"
 edition = "2024"
@@ -40,6 +40,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_Security",
     "Win32_System_JobObjects",
     "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
 import { ModelPicker } from "../components/ModelPicker";
 import { ModelStatusPanel } from "../components/ModelStatus";
-import { chooseFolder, chooseModelFile, errorText, formatBytes, tidy, useModelStatus } from "../lib/service";
+import { chooseFolder, chooseModelFile, errorText, formatBytes, PRIVACY_URL, reportUrl, tidy, useModelStatus } from "../lib/service";
 import type { FoundModel, ModelInfo, Settings as SettingsData } from "../lib/types";
 
 export function Settings({ onFoldersChanged }: { onFoldersChanged: () => void }) {
@@ -90,16 +90,16 @@ export function Settings({ onFoldersChanged }: { onFoldersChanged: () => void })
           <section className="card section" aria-labelledby="folders-title">
             <div>
               <h2 id="folders-title" className="h2">
-                Folders Tidy can use
+                Folders TidyAI can use
               </h2>
-              <p className="small">Tidy never touches files outside this list.</p>
+              <p className="small">TidyAI never touches files outside this list.</p>
             </div>
             {data.folders.map((f) => (
               <div key={f.path} className="srow">
                 <Icon name={f.blocked ? "alert" : "folder"} className={f.blocked ? "warn-icon" : "teal-icon"} />
                 <div className="spacer">
                   <div className="label">{f.name}</div>
-                  <div className={`sub${f.blocked ? " warn" : ""}`}>{f.blocked ? "Tidy can’t open this folder. Check it still exists and that Tidy is allowed to use it." : f.path}</div>
+                  <div className={`sub${f.blocked ? " warn" : ""}`}>{f.blocked ? "TidyAI can’t open this folder. Check it still exists and that TidyAI is allowed to use it." : f.path}</div>
                 </div>
                 <button
                   type="button"
@@ -124,7 +124,18 @@ export function Settings({ onFoldersChanged }: { onFoldersChanged: () => void })
               <h2 id="privacy-title" className="h2">
                 Privacy
               </h2>
-              <p className="small">Tidy works offline. It only goes online to download the AI model. Your files, requests and history stay on this computer.</p>
+              <p className="small">TidyAI works offline. It only goes online to download the AI model. Your files, requests and history stay on this computer.</p>
+            </div>
+            <p className="small">
+              Typed requests are read by an AI model that runs on this computer. It can be wrong, so TidyAI always shows a preview first.
+            </p>
+            <div className="row" style={{ gap: 20, flexWrap: "wrap" }}>
+              <a href={PRIVACY_URL} target="_blank" rel="noreferrer">
+                Privacy policy
+              </a>
+              <a href={reportUrl("")} target="_blank" rel="noreferrer">
+                Report a problem with an AI result
+              </a>
             </div>
           </section>
         </div>
@@ -270,10 +281,14 @@ export function Settings({ onFoldersChanged }: { onFoldersChanged: () => void })
           </section>
 
           <p className="small">
-            Tidy {data.version} · Apache 2.0 ·{" "}
+            TidyAI {data.version} · Apache 2.0 ·{" "}
             <a href="https://github.com/umair13adil/tidyai" target="_blank" rel="noreferrer">
               Source on GitHub
-            </a>
+            </a>{" "}
+            ·{" "}
+            <button type="button" className="link-btn" style={{ fontSize: 13 }} onClick={() => act(() => tidy.openNotices())}>
+              Third-party licenses
+            </button>
           </p>
         </div>
       </div>

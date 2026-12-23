@@ -124,21 +124,23 @@ impl AppState {
         Policy::new(folders)
     }
 
-    /// Only folders the user added in Tidy may be read or changed.
+    /// Only folders the user added in TidyAI may be read or changed.
     fn allowed_folder(&self, path: &str) -> CmdResult<PathBuf> {
         let p = PathBuf::from(path);
         self.refuse_system_folder(&p)?;
         if self.settings.lock().unwrap().folders.contains(&p) {
             Ok(p)
         } else {
-            Err(format!("{path} isn't one of Tidy's folders. Add it first."))
+            Err(format!(
+                "{path} isn't one of TidyAI's folders. Add it first."
+            ))
         }
     }
 
     fn refuse_system_folder(&self, p: &Path) -> CmdResult<()> {
         if policy::is_system_folder(p, &self.paths.home) {
             return Err(format!(
-                "{} belongs to the system or to installed apps, so Tidy won't change it. Choose a folder with your own files.",
+                "{} belongs to the system or to installed apps, so TidyAI won't change it. Choose a folder with your own files.",
                 p.display()
             ));
         }
@@ -183,9 +185,9 @@ async fn start_model(app: AppHandle, model: PathBuf) {
             &app,
             ModelStatus::Failed {
                 message: if cfg!(any(debug_assertions, not(windows))) {
-                    "Tidy couldn't find llama-server. Install llama.cpp, or run scripts/fetch-llama-server.".into()
+                    "TidyAI couldn't find llama-server. Install llama.cpp, or run scripts/fetch-llama-server.".into()
                 } else {
-                    "Part of Tidy is missing. Install Tidy again to fix it.".into()
+                    "Part of TidyAI is missing. Install TidyAI again to fix it.".into()
                 },
             },
         );
@@ -572,7 +574,7 @@ pub async fn scan_folder(state: State<'_, AppState>, path: String) -> CmdResult<
     tauri::async_runtime::spawn_blocking(move || skills::snapshot(&dir))
         .await
         .map_err(err)?
-        .map_err(|e| format!("Tidy can't read {path}: {e}"))
+        .map_err(|e| format!("TidyAI can't read {path}: {e}"))
 }
 
 #[tauri::command]
@@ -590,6 +592,8 @@ pub async fn suggestions(state: State<'_, AppState>, path: String) -> CmdResult<
 #[serde(rename_all = "camelCase")]
 pub struct PlanPreview {
     id: String,
+    /// The task was picked by the AI model from a typed request.
+    from_ai: bool,
     #[serde(flatten)]
     built: Built,
 }
@@ -605,6 +609,7 @@ fn store_plan(
     let id = format!("plan-{}", history::now_nanos());
     let preview = PlanPreview {
         id: id.clone(),
+        from_ai: request.is_some(),
         built: built.clone(),
     };
     let mut plans = state.plans.lock().unwrap();
@@ -638,7 +643,7 @@ fn planned_trace(built: &Built) -> history::TraceEntry {
         trace(
             "Planned",
             format!(
-                "{} changes{}, checked against Tidy's folder rules",
+                "{} changes{}, checked against TidyAI's folder rules",
                 skills::thousands(built.moves),
                 if built.new_folders > 0 {
                     format!(" into {} new folders", built.new_folders)
@@ -691,7 +696,7 @@ pub async fn preview_request(
         Some(s) => s,
         None => {
             let reply = if route.reply.trim().is_empty() {
-                "Tidy can't do that yet. Try one of the suggestions.".to_string()
+                "TidyAI can't do that yet. Try one of the suggestions.".to_string()
             } else {
                 route.reply
             };
@@ -930,6 +935,20 @@ pub fn set_history_days(
     }
     state.store.prune(days).map_err(err)?;
     Ok(settings_view(&app, &state))
+}
+
+/// Opens the licenses of the software TidyAI is built from. Installed copies
+/// carry the file; a development build doesn't.
+#[tauri::command]
+pub fn open_notices(state: State<'_, AppState>) -> CmdResult<()> {
+    let file = state
+        .paths
+        .resources
+        .as_ref()
+        .map(|r| r.join("THIRD-PARTY-NOTICES.txt"))
+        .filter(|f| f.is_file())
+        .ok_or("The license list only comes with the installed app.")?;
+    tauri_plugin_opener::open_path(file, None::<&str>).map_err(err)
 }
 
 #[tauri::command]

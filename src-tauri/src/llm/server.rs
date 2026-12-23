@@ -65,7 +65,7 @@ fn target_triple() -> &'static str {
     }
 }
 
-/// Where llama-server can be: in the `engine` folder that ships with Tidy, fetched
+/// Where llama-server can be: in the `engine` folder that ships with TidyAI, fetched
 /// into `src-tauri/engine` for development, or installed on the system.
 ///
 /// The installed Windows app only ever runs the copy it came with.
@@ -180,7 +180,7 @@ pub async fn wait_ready(
     Err("the model took too long to load".into())
 }
 
-/// A Windows job closes everything in it when Tidy exits, even after a crash, so
+/// A Windows job closes everything in it when TidyAI exits, even after a crash, so
 /// llama-server never keeps running in the background.
 #[cfg(windows)]
 mod job {
@@ -200,7 +200,7 @@ mod job {
     unsafe impl Send for Job {}
 
     impl Job {
-        /// None if Windows refuses. The server still stops when Tidy exits normally.
+        /// None if Windows refuses. The server still stops when TidyAI exits normally.
         pub fn holding(child: &Child) -> Option<Self> {
             // SAFETY: the pointers are valid for the calls, and the sizes match.
             unsafe {

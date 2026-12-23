@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions for Tidy's main window",
+  "description": "Permissions for TidyAI's main window",
   "windows": ["main"],
   "permissions": ["core:default", "opener:default", "dialog:default"]
 }

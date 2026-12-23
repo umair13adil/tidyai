@@ -9,9 +9,9 @@ use std::{
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Folders the user added in Tidy. The policy only allows paths inside these.
+    /// Folders the user added in TidyAI. The policy only allows paths inside these.
     pub folders: Vec<PathBuf>,
-    /// The GGUF model file Tidy runs, once one is chosen or downloaded.
+    /// The GGUF model file TidyAI runs, once one is chosen or downloaded.
     pub model_path: Option<PathBuf>,
     /// How long to keep the records Undo needs. Zero keeps them forever.
     pub history_days: u32,

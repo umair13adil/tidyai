@@ -48,3 +48,7 @@ Thumbs.db
 Desktop.ini
 
 # Note: Cargo.lock and pnpm-lock.yaml are committed on purpose.
+
+# Written by scripts/notices.mjs and scripts/build-msix.ps1
+src-tauri/THIRD-PARTY-NOTICES.txt
+out/

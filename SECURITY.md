@@ -1,6 +1,6 @@
 # Security Policy
 
-Tidy works directly with files on people's computers, so we take security seriously.
+TidyAI works directly with files on people's computers, so we take security seriously.
 
 ## Reporting a vulnerability
 
@@ -11,11 +11,11 @@ Include what you found, steps to reproduce it, and the impact you expect. We aim
 
 ## What counts as a security issue
 
-- Any way to make Tidy touch files outside the folders a user allowed
-- Any way to make Tidy delete files permanently or skip the undo journal
+- Any way to make TidyAI touch files outside the folders a user allowed
+- Any way to make TidyAI delete files permanently or skip the undo journal
 - Prompt injection (for example, a file name or file content) that causes actions the user did not approve
 - Any network access other than the local model server and the model download
 
 ## Supported versions
 
-Only the latest release receives security fixes while Tidy is in early development.
+Only the latest release receives security fixes while TidyAI is in early development.

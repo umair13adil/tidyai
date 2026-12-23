@@ -1,6 +1,6 @@
 # Architecture
 
-Tidy has three parts that run on the user's machine:
+TidyAI has three parts that run on the user's machine:
 
 ```
 ┌───────────────────────────┐   invoke()    ┌───────────────────────────────┐   HTTP (localhost)  ┌──────────────────┐

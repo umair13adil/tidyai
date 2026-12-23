@@ -38,6 +38,22 @@ try {
     Where-Object { $_.Name -eq "llama-server.exe" -or $_.Extension -eq ".dll" -or $_.Name -like "LICENSE*" } |
     Where-Object { $_.Name -notmatch $Skip } |
     Copy-Item -Destination $Dest -Force
+
+  # llama-server needs the Visual C++ runtime, which a new PC may not have.
+  $VsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+  $Vs = if (Test-Path $VsWhere) { & $VsWhere -latest -products * -property installationPath }
+  $Arch = if ($Platform -like "*arm64") { "arm64" } else { "x64" }
+  $Crt = if ($Vs) {
+    Get-ChildItem "$Vs\VC\Redist\MSVC\*\$Arch\Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
+  }
+  if ($Crt) {
+    "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll" |
+      Where-Object { Test-Path (Join-Path $Crt.FullName $_) } |
+      ForEach-Object { Copy-Item (Join-Path $Crt.FullName $_) $Dest -Force }
+  } else {
+    Write-Warning "Visual C++ runtime files not found. The engine will only start on PCs that have them."
+  }
+
   & (Join-Path $Dest "llama-server.exe") --version
   if ($LASTEXITCODE -ne 0) { throw "llama-server.exe does not start" }
   Write-Host "Installed $Dest\llama-server.exe"

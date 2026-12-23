@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo/tidy-logo-dark.png">
-    <img src="assets/logo/tidy-logo.png" alt="Tidy" width="520">
+    <img src="assets/logo/tidy-logo.png" alt="TidyAI" width="520">
   </picture>
 </p>
 
@@ -20,11 +20,11 @@
 ---
 
 > [!NOTE]
-> Tidy is in early development. The app runs end to end (find or download a model, scan a folder, preview, apply, undo, history), but there are no signed installers yet. See [Status](#status).
+> TidyAI is in early development. The app runs end to end (find or download a model, scan a folder, preview, apply, undo, history), but there are no signed installers yet. See [Status](#status).
 
-## What is Tidy?
+## What is TidyAI?
 
-Tidy is two things in one repo:
+TidyAI is two things in one repo:
 
 - **A desktop assistant** that will organize your files from plain-language requests.
 - **An agent harness** written in Rust: the code around the model that limits what it can propose, checks every step and makes the result reversible.
@@ -43,25 +43,25 @@ These screenshots are from the running app on Linux, using a demo Downloads fold
 
 ### 1. Use a model you already have, or download one
 
-On first launch Tidy looks for GGUF models that are already on your computer: the llama.cpp cache (where `llama-server -hf` saves them), the Hugging Face cache, LM Studio and Ollama. If it finds one, you can use it right away or download the recommended model instead. Nothing is downloaded without asking.
+On first launch TidyAI looks for GGUF models that are already on your computer: the llama.cpp cache (where `llama-server -hf` saves them), the Hugging Face cache, LM Studio and Ollama. If it finds one, you can use it right away or download the recommended model instead. Nothing is downloaded without asking.
 
-<p align="center"><img src="docs/screenshots/welcome-found-model.png" alt="Welcome screen: Tidy found Qwen3 4B in the llama.cpp cache and offers Use this model or Download instead" width="820"></p>
+<p align="center"><img src="docs/screenshots/welcome-found-model.png" alt="Welcome screen: TidyAI found Qwen3 4B in the llama.cpp cache and offers Use this model or Download instead" width="820"></p>
 
 ### 2. Pick one folder
 
-Tidy only works in the folders you give it. Start with one and add more later in Settings.
+TidyAI only works in the folders you give it. Start with one and add more later in Settings.
 
 <p align="center"><img src="docs/screenshots/pick-folder.png" alt="Pick a folder: Downloads, Desktop or Documents, or choose another" width="820"></p>
 
 ### 3. See what is in it, and get suggestions
 
-Tidy scans the folder without the AI model and suggests what it can do. You can click a suggestion or type a request in Ask Tidy.
+TidyAI scans the folder without the AI model and suggests what it can do. You can click a suggestion or type a request in Ask TidyAI.
 
 <p align="center"><img src="docs/screenshots/folder-snapshot.png" alt="Folder snapshot: 25 files, 1.5 GB, a breakdown by type and three suggestions" width="820"></p>
 
 ### 4. Preview every change before anything happens
 
-Each plan is shown in full before it runs. Untick any file you want to leave alone. When names clash, Tidy adds a number or skips the file, whichever you choose. It never overwrites and nothing is ever deleted.
+Each plan is shown in full before it runs. Untick any file you want to leave alone. When names clash, TidyAI adds a number or skips the file, whichever you choose. It never overwrites and nothing is ever deleted.
 
 <p align="center"><img src="docs/screenshots/preview.png" alt="Preview: move 25 files into 7 new folders, before and after" width="820"></p>
 
@@ -83,7 +83,7 @@ Change the model, import a `.gguf` file, manage folders and clear history.
 
 ## Why a harness?
 
-Small local models make mistakes, and an agent with shell access can turn one mistake into lost files. Tidy's design assumes the model will sometimes be wrong and puts the safety in ordinary, testable code instead of in the prompt.
+Small local models make mistakes, and an agent with shell access can turn one mistake into lost files. TidyAI's design assumes the model will sometimes be wrong and puts the safety in ordinary, testable code instead of in the prompt.
 
 ```
 request ─▶ local model ─▶ plan (JSON) ─▶ policy check ─▶ preview ─▶ you approve ─▶ journal ─▶ execute
@@ -91,7 +91,7 @@ request ─▶ local model ─▶ plan (JSON) ─▶ policy check ─▶ preview
                                                                                       └─▶ undo
 ```
 
-- **The model picks, Rust plans.** The model's reply is held to a JSON schema that can only name one of Tidy's built-in actions (sort by type, group by month, rename screenshots, largest or oldest files). Rust code then builds the plan, which can only use three operations: `create_folder`, `move` and `rename`. There is no delete and no shell.
+- **The model picks, Rust plans.** The model's reply is held to a JSON schema that can only name one of TidyAI's built-in actions (sort by type, group by month, rename screenshots, largest or oldest files). Rust code then builds the plan, which can only use three operations: `create_folder`, `move` and `rename`. There is no delete and no shell.
 - **One policy gate.** Every step is checked against the folders you allowed, with symlinks resolved, and again just before it runs.
 - **Human approval.** Nothing runs until you've seen the full list of changes.
 - **Journal first.** Each operation is written to disk before it runs, so a run can be undone, even after a crash.
@@ -118,7 +118,7 @@ A plan looks like this:
 | Skills (`skills`) | ✅ Sort by type, group by month, rename screenshots, largest and oldest files | Duplicates, bulk rename by pattern |
 | Safety rules (`policy`) | ✅ Allowed folders with symlinks resolved, system folders and `..` blocked, name checks, step limit, checked at preview and again at apply | |
 | Execution (`executor`) | ✅ Create, move and rename without overwriting | Moves across drives |
-| History and undo (`history`, `journal`) | ✅ Saved to disk per run with the request, model choice, plan and each step; undo from History, also after a crash or after the folder was removed from Tidy | Remove empty folders on undo |
+| History and undo (`history`, `journal`) | ✅ Saved to disk per run with the request, model choice, plan and each step; undo from History, also after a crash or after the folder was removed from TidyAI | Remove empty folders on undo |
 | Desktop UI | ✅ Welcome, folder picker, snapshot, preview, done, history, settings | Installers, signing |
 
 ## Download
@@ -131,7 +131,7 @@ Prebuilt installers will be published on the [Releases](https://github.com/umair
 | macOS 12+ (Apple Silicon & Intel) | `.dmg` | Metal |
 | Linux | `.AppImage` / `.deb` | Vulkan or CPU |
 
-On first launch Tidy uses a model already on your computer if it finds one. Otherwise it downloads its default model (**Qwen3 4B, Q4_K_M**, about 2.5 GB) once, or Qwen3 1.7B on computers with less than 8 GB of memory. After that it works fully offline.
+On first launch TidyAI uses a model already on your computer if it finds one. Otherwise it downloads its default model (**Qwen3 4B, Q4_K_M**, about 2.5 GB) once, or Qwen3 1.7B on computers with less than 8 GB of memory. After that it works fully offline.
 
 ## Build from source
 
@@ -214,7 +214,7 @@ Good places to start are issues labelled [`good first issue`](https://github.com
 
 ## Security
 
-Tidy works directly with your files, so safety matters. If you find a security issue, please follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
+TidyAI works directly with your files, so safety matters. If you find a security issue, please follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
 
 ## Acknowledgements
 
@@ -224,4 +224,4 @@ Tidy works directly with your files, so safety matters. If you find a security i
 
 ## License
 
-Tidy is licensed under the [Apache License 2.0](LICENSE). Model weights are downloaded separately and are covered by their own licenses.
+TidyAI is licensed under the [Apache License 2.0](LICENSE). Model weights are downloaded separately and are covered by their own licenses.

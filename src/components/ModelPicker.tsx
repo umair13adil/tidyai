@@ -5,7 +5,7 @@ interface Props {
   models: FoundModel[];
   selected: string | null;
   onSelect: (path: string) => void;
-  /** The model file Tidy is using now, marked "In use". */
+  /** The model file TidyAI is using now, marked "In use". */
   inUse?: string | null;
 }
 

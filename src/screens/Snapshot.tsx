@@ -62,7 +62,7 @@ export function Snapshot({ folder, onPreview, onChangeFolder }: Props) {
     return (
       <main className="main">
         <div className="card empty">
-          <p className="h2">Tidy can’t read this folder</p>
+          <p className="h2">TidyAI can’t read this folder</p>
           <p className="small">{error}</p>
           <button type="button" className="btn" onClick={onChangeFolder}>
             Choose another folder

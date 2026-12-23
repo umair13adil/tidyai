@@ -25,7 +25,7 @@ export function PickFolder({ onPicked }: { onPicked: (path: string) => void }) {
       .catch((err) => setError(errorText(err)));
   }, []);
 
-  /** Adds the folder to Tidy's allowed list, then opens it. */
+  /** Adds the folder to TidyAI's allowed list, then opens it. */
   async function add(path: string) {
     setError(null);
     try {
@@ -47,7 +47,7 @@ export function PickFolder({ onPicked }: { onPicked: (path: string) => void }) {
   function useFolder() {
     if (!folder) return;
     // macOS shows its own prompt for Downloads, Desktop and Documents. An OS
-    // prompt with no context gets denied, so Tidy explains it first.
+    // prompt with no context gets denied, so TidyAI explains it first.
     if (isMac) setExplainer(true);
     else add(folder.path);
   }
@@ -56,10 +56,10 @@ export function PickFolder({ onPicked }: { onPicked: (path: string) => void }) {
     <main className="pick">
       <div className="row" style={{ gap: 10, fontSize: 17, fontWeight: 700 }}>
         <Logo size={28} />
-        Tidy
+        TidyAI
       </div>
       <div className="stack" style={{ gap: 8, paddingTop: 24 }}>
-        <h1 className="h1">Which folder should Tidy look at first?</h1>
+        <h1 className="h1">Which folder should TidyAI look at first?</h1>
         <p className="muted" style={{ fontSize: 16 }}>
           Pick one. You can add more folders later in Settings.
         </p>
@@ -97,7 +97,7 @@ export function PickFolder({ onPicked }: { onPicked: (path: string) => void }) {
       )}
       <p className="row small" style={{ gap: 8 }}>
         <Icon name="shield" size={16} />
-        Tidy only reads and moves files there after you approve a plan. Nothing is ever deleted.
+        TidyAI only reads and moves files there after you approve a plan. Nothing is ever deleted.
       </p>
       <div className="spacer" />
       <DownloadBar />
@@ -118,10 +118,10 @@ function MacExplainer({ folderName, onBack, onContinue }: { folderName: string; 
           <Icon name="shield" size={22} />
         </span>
         <h2 id="mac-title" style={{ fontSize: 19, lineHeight: "26px" }}>
-          macOS will ask if Tidy can access {folderName}.
+          macOS will ask if TidyAI can access {folderName}.
         </h2>
         <p id="mac-text" className="muted">
-          Tidy only reads and moves files there after you approve a plan. Click Allow on the next window.
+          TidyAI only reads and moves files there after you approve a plan. Click Allow on the next window.
         </p>
         <div className="row" style={{ justifyContent: "flex-end", gap: 10, paddingTop: 6 }}>
           <button type="button" className="btn" onClick={onBack}>

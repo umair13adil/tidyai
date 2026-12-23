@@ -1,7 +1,7 @@
 //! Downloads a model file with resume and a SHA-256 check.
 //!
 //! The file is written to `<name>.part` and renamed only after its hash matches
-//! the one built into Tidy. A dropped connection is retried from where it stopped.
+//! the one built into TidyAI. A dropped connection is retried from where it stopped.
 
 use crate::models::CatalogModel;
 use futures_util::StreamExt;

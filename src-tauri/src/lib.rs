@@ -1,4 +1,4 @@
-//! Tidy core: Tauri setup and the commands the UI can call.
+//! TidyAI core: Tauri setup and the commands the UI can call.
 
 pub mod agent;
 pub mod app;
@@ -31,8 +31,45 @@ fn check_plan(plan_json: String, allowed_roots: Vec<String>) -> Result<agent::Pl
     Ok(plan)
 }
 
+/// TidyAI draws its window with WebView2. Windows 11 has it, but some Windows 10
+/// PCs don't, and without this check the app would close with no explanation.
+#[cfg(windows)]
+fn webview_installed() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        IDOK, MB_ICONINFORMATION, MB_OKCANCEL, MessageBoxW,
+    };
+    if tauri::webview_version().is_ok() {
+        return true;
+    }
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let text = wide(
+        "TidyAI needs Microsoft Edge WebView2, which isn't on this PC.\n\nChoose OK to open Microsoft's download page. Install it, then open TidyAI again.",
+    );
+    let title = wide("TidyAI");
+    // SAFETY: both strings end in a zero and outlive the call.
+    let choice = unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            MB_OKCANCEL | MB_ICONINFORMATION,
+        )
+    };
+    if choice == IDOK {
+        let _ = tauri_plugin_opener::open_url(
+            "https://developer.microsoft.com/microsoft-edge/webview2/consumer/",
+            None::<&str>,
+        );
+    }
+    false
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    if !webview_installed() {
+        return;
+    }
     tauri::Builder::default()
         // Must come first. A second launch shows the window that is already open,
         // so two copies never change files at the same time.
@@ -89,9 +126,10 @@ pub fn run() {
             app::remove_folder,
             app::set_history_days,
             app::clear_history,
+            app::open_notices,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Tidy")
+        .expect("error while building TidyAI")
         .run(|handle, event| {
             if let RunEvent::Exit = event {
                 app::on_exit(handle);

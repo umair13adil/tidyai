@@ -1,7 +1,7 @@
 //! Model catalog and detection of GGUF files that are already on this computer.
 //!
 //! Detection only looks in the folders that common local-AI tools use for their
-//! own downloads (llama.cpp, Hugging Face, LM Studio, Ollama) plus Tidy's own
+//! own downloads (llama.cpp, Hugging Face, LM Studio, Ollama) plus TidyAI's own
 //! models folder. It reads file names, sizes and the 4-byte GGUF header, never
 //! anything else, and it never touches the user's documents.
 
@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// A model Tidy knows how to download.
+/// A model TidyAI knows how to download.
 #[derive(Debug, Clone, Copy)]
 pub struct CatalogModel {
     pub name: &'static str,
@@ -21,7 +21,7 @@ pub struct CatalogModel {
     pub file: &'static str,
     pub url: &'static str,
     pub bytes: u64,
-    /// Pinned, so Tidy refuses a file that was changed after this release.
+    /// Pinned, so TidyAI refuses a file that was changed after this release.
     pub sha256: &'static str,
     pub basic: bool,
 }
@@ -66,7 +66,7 @@ pub struct FoundModel {
     pub size_bytes: u64,
     /// Which tool downloaded it, such as "llama.cpp cache".
     pub source: String,
-    /// True for the model Tidy would download for this machine anyway.
+    /// True for the model TidyAI would download for this machine anyway.
     pub recommended: bool,
 }
 
@@ -76,7 +76,7 @@ pub fn search_locations(
     cache_dir: Option<&Path>,
     app_models: &Path,
 ) -> Vec<(String, PathBuf, usize)> {
-    let mut out = vec![("Tidy".to_string(), app_models.to_path_buf(), 1)];
+    let mut out = vec![("TidyAI".to_string(), app_models.to_path_buf(), 1)];
 
     let llama_cache = env::var_os("LLAMA_CACHE")
         .map(PathBuf::from)
@@ -200,7 +200,7 @@ fn walk_gguf(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Every file Tidy can run starts with the four bytes "GGUF".
+/// Every file TidyAI can run starts with the four bytes "GGUF".
 fn is_gguf(path: &Path) -> bool {
     let mut magic = [0u8; 4];
     fs::File::open(path)

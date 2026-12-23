@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import { ProgressBar } from "../components/ui";
-import { countOf, errorText, tidy } from "../lib/service";
+import { countOf, errorText, reportUrl, tidy } from "../lib/service";
 import type { PlanGroup, PlanItem, PlanPreview, RunResult } from "../lib/types";
 
 interface Props {
@@ -28,7 +28,7 @@ export function Preview({ plan, onCancel, onApplied }: Props) {
   const recorded = useRef<string | null>(null);
 
   // A read-only result changes nothing, but it still goes to History so a
-  // typed question leaves a record of what Tidy did with it.
+  // typed question leaves a record of what TidyAI did with it.
   useEffect(() => {
     if (!readOnly || recorded.current === plan.id) return;
     recorded.current = plan.id;
@@ -154,6 +154,15 @@ export function Preview({ plan, onCancel, onApplied }: Props) {
           ))}
         </ul>
       </section>
+
+      {plan.fromAi && (
+        <p className="small">
+          The AI model on this computer picked this task from your words, and it can be wrong. Check the list first.{" "}
+          <a href={reportUrl(plan.label)} target="_blank" rel="noreferrer">
+            Report a problem with this result
+          </a>
+        </p>
+      )}
 
       <div className="spacer" />
       {error && (
