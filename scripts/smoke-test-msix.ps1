@@ -76,6 +76,8 @@ foreach ($i in 1..30) {
   if ($App) { break }
 }
 if (-not $App) { throw "The File Explorer entry did not open TidyAI" }
+# A window that is still loading its page can miss the request to close.
+Start-Sleep -Seconds 5
 $App.CloseMainWindow() | Out-Null
 if (-not $App.WaitForExit(10000)) { throw "TidyAI did not close" }
 
