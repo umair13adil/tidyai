@@ -147,6 +147,20 @@ const CATEGORY_ORDER: [&str; 7] = [
     "Audio",
 ];
 
+/// The label of a file's kind, also for files that have no folder of their own.
+pub fn kind(name: &str) -> &'static str {
+    category(name).unwrap_or("Other")
+}
+
+/// Where that kind comes in lists.
+pub fn kind_position(name: &str) -> usize {
+    let kind = kind(name);
+    CATEGORY_ORDER
+        .iter()
+        .position(|c| *c == kind)
+        .unwrap_or(CATEGORY_ORDER.len())
+}
+
 /// The date and time in a screenshot's name, as "YYYY-MM-DD HH.MM.SS".
 /// Handles "Screenshot 2026-12-01 at 09.14.22", "Screen Shot 2026-12-01 at
 /// 9.14.22 PM" and "Screenshot_2026-12-01-09-14-22".
@@ -240,7 +254,7 @@ pub fn count_types<'a>(files: impl Iterator<Item = &'a FileInfo>) -> Vec<TypeCou
         let kind = if f.fixed {
             PROGRAM_FILES
         } else {
-            category(&f.name).unwrap_or("Other")
+            kind(&f.name)
         };
         *counts.entry(kind).or_default() += 1;
     }
