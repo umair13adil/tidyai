@@ -43,13 +43,15 @@ export const tidy = {
   previewRequest: (path: string, request: string) => invoke<PlanPreview>("preview_request", { path, request }),
   /** Saves a read-only result (largest or oldest files) to History. */
   recordView: (planId: string) => invoke<void>("record_view", { planId }),
-  applyPlan: (planId: string) => invoke<RunResult>("apply_plan", { planId }),
+  /** Applies a previewed plan, except the changes whose `step` is in `excluded`. */
+  applyPlan: (planId: string, excluded: number[]) => invoke<RunResult>("apply_plan", { planId, excluded }),
+  stopRun: () => invoke<void>("stop_run"),
   undoRun: (runId: string) => invoke<UndoResult>("undo_run", { runId }),
   history: () => invoke<HistoryRun[]>("history"),
 
   settings: () => invoke<Settings>("settings"),
   removeFolder: (path: string) => invoke<Settings>("remove_folder", { path }),
-  setCrashReports: (on: boolean) => invoke<Settings>("set_crash_reports", { on }),
+  setHistoryDays: (days: number) => invoke<Settings>("set_history_days", { days }),
   clearHistory: () => invoke<Settings>("clear_history"),
 };
 

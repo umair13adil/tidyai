@@ -70,11 +70,12 @@ pub fn run() {
             app::preview_request,
             app::record_view,
             app::apply_plan,
+            app::stop_run,
             app::undo_run,
             app::history,
             app::settings,
             app::remove_folder,
-            app::set_crash_reports,
+            app::set_history_days,
             app::clear_history,
         ])
         .build(tauri::generate_context!())
