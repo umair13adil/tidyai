@@ -130,6 +130,8 @@ export function ModelLibrary({ onChanged }: { onChanged?: () => void }) {
         </button>
       );
     }
+    // The copy in use belongs to another app, so there is nothing to download or remove.
+    if (m.inUse && !m.path) return null;
     const remove = (
       <button type="button" className="btn btn-sm" disabled={busy} aria-label={`Remove ${m.name}`} onClick={() => setConfirm(m.id)}>
         Remove

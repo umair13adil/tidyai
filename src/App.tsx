@@ -40,6 +40,8 @@ export default function App() {
     Promise.all([refreshFolders(), tidy.getModel()])
       .then(async ([info, model]) => {
         if (info.firstRun && !model.path) return setStage("welcome");
+        // The model was skipped before, or its file is gone. Use one that is here.
+        if (!model.path) tidy.autoSelectModel().catch(() => {});
         if (!(await openRequested())) setStage(info.firstRun ? "pick" : "app");
       })
       .catch(() => setStage("welcome"));

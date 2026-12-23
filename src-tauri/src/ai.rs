@@ -3,10 +3,11 @@
 
 use crate::{
     app::{AppState, CmdResult, err},
+    disk_search,
     download::{self, Outcome},
     hardware::{self, Hardware, Recommendation},
     llm::server::{self, Endpoint, Server},
-    models::{self, CatalogModel, FoundModel},
+    models::{self, CatalogModel, Fit, FoundModel},
 };
 use serde::Serialize;
 use std::{
@@ -382,6 +383,14 @@ struct LibraryModel {
     partial_bytes: u64,
 }
 
+/// Also true for a copy of the model that another app downloaded.
+fn same_model(m: &CatalogModel, file: Option<&Path>) -> bool {
+    let Some(name) = file.and_then(|f| f.file_name()) else {
+        return false;
+    };
+    models::describe(&name.to_string_lossy()) == (m.name.into(), Some(m.quant.into()))
+}
+
 /// The models TidyAI offers, which are downloaded, and which one fits best.
 #[tauri::command]
 pub async fn model_library(state: State<'_, AppState>) -> CmdResult<Library> {
@@ -403,7 +412,7 @@ pub async fn model_library(state: State<'_, AppState>) -> CmdResult<Library> {
                 quant: m.quant,
                 size_bytes: m.bytes,
                 summary: m.summary,
-                in_use: path.is_some() && path == current,
+                in_use: same_model(m, current.as_deref()),
                 path,
                 recommended: m.id == recommendation.id,
                 warning: (hardware.memory_gb < m.min_memory_gb).then(|| {
@@ -426,17 +435,69 @@ pub async fn model_library(state: State<'_, AppState>) -> CmdResult<Library> {
     })
 }
 
+/// How long to look around the drives for a model.
+const DISK_SEARCH: Duration = Duration::from_secs(20);
+
+/// Model files on this computer, best first. Looks where other AI tools keep them.
+/// With `everywhere`, it also searches the user's folder and the built-in drives.
 #[tauri::command]
-pub async fn detect_models(state: State<'_, AppState>) -> CmdResult<Vec<FoundModel>> {
-    let rec = recommended(&state).await;
-    let p = &state.paths;
-    let locations = models::search_locations(&p.home, p.cache.as_deref(), &p.models);
-    let ollama = std::env::var_os("OLLAMA_MODELS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| p.home.join(".ollama").join("models"));
-    tauri::async_runtime::spawn_blocking(move || models::detect(&locations, &ollama, &rec))
-        .await
-        .map_err(err)
+pub async fn detect_models(
+    state: State<'_, AppState>,
+    everywhere: bool,
+) -> CmdResult<Vec<FoundModel>> {
+    let hw = hardware_of(&state).await;
+    let rec = models::by_id(hardware::recommend(&hw).id).unwrap_or(models::STANDARD);
+    let fit = Fit {
+        rec,
+        max_bytes: hardware::comfortable_bytes(&hw, &rec),
+    };
+    let p = state.paths.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let locations =
+            models::search_locations(&p.home, p.cache.as_deref(), &p.other_apps, &p.models);
+        let ollama = std::env::var_os("OLLAMA_MODELS")
+            .map(PathBuf::from)
+            .into_iter()
+            .chain([p.home.join(".ollama").join("models")])
+            .collect::<Vec<_>>();
+        let mut found = models::detect(&locations, &ollama, &fit);
+        if everywhere {
+            let hits = disk_search::search(&disk_search::roots(&p.home), DISK_SEARCH);
+            let more = models::from_hits(hits, &fit);
+            found = models::merge(found, more);
+        }
+        found
+    })
+    .await
+    .map_err(err)
+}
+
+/// Starts using a model that is already on this computer, if none is chosen yet or
+/// the chosen file is gone. If the best one doesn't load, tries the next.
+#[tauri::command]
+pub async fn auto_select_model(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    if chosen(&state).is_some() {
+        return Ok(());
+    }
+    let mut found = detect_models(state.clone(), false).await?;
+    if found.is_empty() {
+        found = detect_models(state.clone(), true).await?;
+    }
+    for model in found.into_iter().take(3) {
+        // The user may have chosen or removed a model in the meantime.
+        if chosen(&state).is_some() {
+            break;
+        }
+        choose(&state, Some(model.path.clone()))?;
+        if ensure(&app).await.is_ok() || chosen(&state).as_ref() != Some(&model.path) {
+            break;
+        }
+        choose(&state, None)?;
+    }
+    if chosen(&state).is_none() && state.ai.download.lock().unwrap().is_none() {
+        set_status(&app, ModelStatus::NotStarted);
+    }
+    Ok(())
 }
 
 /// Switches to another model file and loads it, so a problem shows right away.
@@ -454,15 +515,17 @@ pub async fn use_model(app: AppHandle, state: State<'_, AppState>, path: String)
 
 fn switch_to(app: &AppHandle, state: &AppState, path: Option<PathBuf>) -> CmdResult<()> {
     let load = path.is_some();
-    {
-        let mut s = state.settings.lock().unwrap();
-        s.model_path = path;
-        state.save_settings(&s)?;
-    }
+    choose(state, path)?;
     if load {
         wake_model(app.clone());
     }
     Ok(())
+}
+
+fn choose(state: &AppState, path: Option<PathBuf>) -> CmdResult<()> {
+    let mut s = state.settings.lock().unwrap();
+    s.model_path = path;
+    state.save_settings(&s)
 }
 
 /// Loads the model in the background, for example when the user starts typing.
@@ -519,11 +582,13 @@ fn set_download(app: &AppHandle, d: Option<Download>) {
 }
 
 /// Downloads a model by its id, or the recommended one. Continues a partial file.
+/// With `switch`, TidyAI starts using it when it is done.
 #[tauri::command]
 pub async fn start_model_download(
     app: AppHandle,
     state: State<'_, AppState>,
     id: Option<String>,
+    switch: Option<bool>,
 ) -> CmdResult<()> {
     let model = match id {
         Some(id) => models::by_id(&id).ok_or("TidyAI doesn't know that model.")?,
@@ -615,7 +680,7 @@ pub async fn start_model_download(
             Ok(Outcome::Done(path)) => {
                 state.ai.cancel.lock().unwrap().take();
                 // Don't change the model someone is using without being asked.
-                if chosen(&state).is_none() {
+                if switch == Some(true) || chosen(&state).is_none() {
                     let _ = switch_to(&app, &state, Some(path));
                 }
                 set_download(&app, None);
@@ -652,7 +717,7 @@ pub async fn pause_model_download(
         .unwrap()
         .as_ref()
         .map(|d| d.id.to_string());
-    start_model_download(app, state, id).await
+    start_model_download(app, state, id, None).await
 }
 
 /// Deletes a model TidyAI downloaded. Models from other apps are never deleted.

@@ -3,7 +3,7 @@ members = ["explorer-menu"]
 
 [package]
 name = "tidy"
-version = "1.0.1"
+version = "1.0.2"
 description = "A local-first agent harness that organizes files safely with a small local model"
 authors = ["The TidyAI Contributors"]
 license = "Apache-2.0"

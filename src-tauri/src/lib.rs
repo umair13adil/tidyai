@@ -5,6 +5,7 @@ pub mod agent;
 pub mod ai;
 pub mod app;
 pub mod content;
+pub mod disk_search;
 pub mod download;
 pub mod executor;
 pub mod hardware;
@@ -104,6 +105,10 @@ pub fn run() {
                 logs: p.app_log_dir().unwrap_or_else(|_| data.join("logs")),
                 home: p.home_dir()?,
                 cache: p.cache_dir().ok(),
+                other_apps: [p.data_dir().ok(), p.local_data_dir().ok()]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
                 resources: p.resource_dir().ok(),
             };
             tauri_app.manage(app::AppState::new(paths));
@@ -127,6 +132,7 @@ pub fn run() {
             ai::get_model,
             ai::model_status,
             ai::detect_models,
+            ai::auto_select_model,
             ai::use_model,
             ai::start_model_download,
             ai::pause_model_download,
