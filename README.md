@@ -128,7 +128,7 @@ A plan looks like this:
 | History and undo (`history`, `journal`) | ✅ Saved to disk per run with the request, model choice, plan and each step; undo from History, also after a crash or after the folder was removed from TidyAI | Remove empty folders on undo |
 | Folder reports (`report`) | ✅ Statistics for any folder, saved as a self-contained page, names hidden by default | PDF export |
 | Desktop UI | ✅ Welcome, folder picker, snapshot, preview, done, reports, history, settings, dark theme, drop a folder on the window | |
-| Windows | ✅ Installer with "Open in TidyAI" in File Explorer, Microsoft Store package | Signed installer |
+| Windows | ✅ Installer and Microsoft Store package, both with "Open in TidyAI" in File Explorer | Signed installer |
 
 ## Download
 

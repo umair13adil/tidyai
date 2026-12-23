@@ -49,6 +49,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Tauri embeds dist/ at compile time, so the UI has to be built first.
       - run: pnpm build
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - run: cargo fmt --all --manifest-path src-tauri/Cargo.toml -- --check
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --all-targets -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml

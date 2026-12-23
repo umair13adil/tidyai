@@ -18,9 +18,13 @@ function Invoke-Sdk([string]$Tool) {
   if ($LASTEXITCODE -ne 0) { throw "$Tool failed with exit code $LASTEXITCODE" }
 }
 
+cargo build --release --manifest-path (Join-Path $Tauri "Cargo.toml") -p tidy-explorer-menu
+if ($LASTEXITCODE -ne 0) { throw "The File Explorer entry did not build" }
+
 if (Test-Path $Layout) { Remove-Item $Layout -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $Layout | Out-Null
 Copy-Item (Join-Path $Tauri "target\release\tidy.exe") $Layout
+Copy-Item (Join-Path $Tauri "target\release\tidy_explorer_menu.dll") $Layout
 Copy-Item (Join-Path $Tauri "engine") $Layout -Recurse
 Copy-Item (Join-Path $Tauri "msix\Assets") $Layout -Recurse
 Copy-Item (Join-Path $Tauri "THIRD-PARTY-NOTICES.txt") $Layout
