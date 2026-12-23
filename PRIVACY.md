@@ -2,7 +2,7 @@
 
 Last updated: 23 December 2026. This is the same policy as [the web page](https://www.seednseeds.com/tidyai/privacy/) that the app and the Microsoft Store link to.
 
-TidyAI is a desktop app by Umair Adil that organizes files on your computer. It has no account, no ads and no telemetry. **TidyAI does not collect, sell or share your personal information.**
+TidyAI is a desktop app by Umair Adil that organizes files on your computer. It has no account, no ads and no telemetry of its own. **TidyAI does not collect, sell or share your personal information.**
 
 ## What TidyAI reads
 
@@ -18,7 +18,7 @@ To find AI models you already have, it looks in the model folders of other AI ap
 
 ## The AI model
 
-Typed requests are read by an AI model that runs on your computer. Pictures are looked at by a model on your computer too. Your requests, file names, pictures and files are not sent to an online AI service. The model can be wrong, so TidyAI shows a preview before it changes anything.
+An AI model that runs on your computer reads your typed requests and suggests what to do with a folder. Pictures are looked at by a model on your computer too. Your requests, file names, pictures and files are not sent to an online AI service. The model can be wrong, so TidyAI shows a preview before it changes anything.
 
 ## What TidyAI stores
 
