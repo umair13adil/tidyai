@@ -23,6 +23,8 @@ pub struct Settings {
     pub skip_clashes: bool,
     /// How the user likes documents to be named. None until they choose.
     pub naming: Option<crate::naming::Style>,
+    /// Check picture folders for photos of people, to offer Memories.
+    pub offer_memories: bool,
 }
 
 impl Default for Settings {
@@ -35,6 +37,7 @@ impl Default for Settings {
             last_folder: None,
             skip_clashes: false,
             naming: None,
+            offer_memories: true,
         }
     }
 }
