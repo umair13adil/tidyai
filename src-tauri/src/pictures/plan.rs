@@ -95,6 +95,7 @@ pub struct PicturePlan {
 /// Collects the changes of one plan.
 pub struct Draft<'a> {
     root: &'a Path,
+    skill: Skill,
     planner: Planner,
     groups: Vec<PlanGroup>,
     sources: Vec<(usize, PathBuf)>,
@@ -102,8 +103,13 @@ pub struct Draft<'a> {
 
 impl<'a> Draft<'a> {
     pub fn new(root: &'a Path) -> Self {
+        Self::for_skill(root, Skill::Pictures)
+    }
+
+    pub fn for_skill(root: &'a Path, skill: Skill) -> Self {
         Self {
             root,
+            skill,
             planner: Planner::new(root),
             groups: Vec::new(),
             sources: Vec::new(),
@@ -205,6 +211,29 @@ impl<'a> Draft<'a> {
         self.add(&group, p, item, Step::SaveCopy { from, to, edit });
     }
 
+    /// A copy of a video without its private details.
+    pub fn clean_video(&mut self, v: &PictureFile) {
+        let folder = Edit::StripDetails.folder();
+        let to = self.place(Some(folder), &v.name);
+        let name = file_name(&to);
+        let item = Item {
+            step: None,
+            note: (name != v.name).then(|| format!("from {}", v.name)),
+            name,
+            clash: false,
+        };
+        let from = v.path.clone();
+        let step = Step::CleanVideo { from, to };
+        self.add(&format!("{COPIES}/{folder}"), v, item, step);
+    }
+
+    /// Shows the last change next to `main`, for a file that goes along with it.
+    pub fn belongs_to(&mut self, main: &PictureFile) {
+        if let Some((_, source)) = self.sources.last_mut() {
+            source.clone_from(&main.path);
+        }
+    }
+
     pub fn pdf(&mut self, pictures: &[PictureFile]) {
         let Some(first) = pictures.first() else {
             return;
@@ -240,8 +269,8 @@ impl<'a> Draft<'a> {
         let moves = self.planner.moves();
         PicturePlan {
             built: Built {
-                skill: Skill::Pictures,
-                label: Skill::Pictures.label().into(),
+                skill: self.skill,
+                label: self.skill.label().into(),
                 folder_name: skills::folder_name(self.root),
                 moves,
                 new_folders: self.planner.new_folders,

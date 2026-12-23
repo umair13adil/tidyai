@@ -92,7 +92,7 @@ impl Policy {
                 self.check_path(from)?;
                 self.check_path(to)
             }
-            Step::SaveCopy { from, to, .. } => {
+            Step::SaveCopy { from, to, .. } | Step::CleanVideo { from, to } => {
                 self.check_source(from)?;
                 self.check_path(to)
             }

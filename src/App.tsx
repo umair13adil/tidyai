@@ -12,6 +12,7 @@ import { Preview } from "./screens/Preview";
 import { Reports } from "./screens/Reports";
 import { Settings } from "./screens/Settings";
 import { Snapshot } from "./screens/Snapshot";
+import { Videos } from "./screens/Videos";
 import { Welcome } from "./screens/Welcome";
 
 type Stage = "loading" | "welcome" | "pick" | "app";
@@ -26,6 +27,8 @@ export default function App() {
 
   const [imagesOpened, setImagesOpened] = useState(false);
   if (section === "images" && !imagesOpened) setImagesOpened(true);
+  const [videosOpened, setVideosOpened] = useState(false);
+  if (section === "videos" && !videosOpened) setVideosOpened(true);
 
   // Changes to scan the folder on screen again.
   const [scan, setScan] = useState(0);
@@ -147,7 +150,7 @@ export default function App() {
   }
 
   let content;
-  if (section === "images") {
+  if (section === "images" || section === "videos") {
     content = null;
   } else if (section === "reports") {
     content = <Reports folders={folders} />;
@@ -207,6 +210,11 @@ export default function App() {
         {imagesOpened && (
           <div className="stack spacer" style={{ minHeight: 0, display: section === "images" ? undefined : "none" }}>
             <Images folders={folders} startFolder={folder} onFoldersChanged={refreshFolders} onHistory={() => setSection("history")} />
+          </div>
+        )}
+        {videosOpened && (
+          <div className="stack spacer" style={{ minHeight: 0, display: section === "videos" ? undefined : "none" }}>
+            <Videos folders={folders} startFolder={folder} onFoldersChanged={refreshFolders} onHistory={() => setSection("history")} />
           </div>
         )}
       </div>

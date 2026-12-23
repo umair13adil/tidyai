@@ -12,6 +12,8 @@ TidyAI looks inside folders you choose. It reads file names, sizes, dates and ty
 - **Finding identical copies.** It compares the contents of files, for duplicates and folder reports. The contents are not kept.
 - **Working with pictures.** In Images, it opens the pictures in the folder you choose to show them, find blurry or similar ones and make the edited copies you ask for. It also reads the details saved in a photo, such as the date, the camera and whether there is a location. When you use an AI tool there, the AI model on your computer looks at the pictures and describes what they show, including any text in them. It does not recognize who people are.
 - **Offering memories.** When you open a folder in Images, TidyAI checks some of the photos for faces, to know whether to offer collages and videos. When you ask it to find moments, it checks all of them, with their dates. This happens on your computer, with a small model that comes with the app. It finds where a face is in a photo, so that a collage doesn't cut it off. It does not recognize whose face it is, compare faces or group photos by person. You can turn this off in Images.
+- **Working with videos.** In Videos, it opens the videos in the folder you choose to show stills, work out what kind of videos they are and make the copies you ask for. It also reads the details saved in a video, such as the date, the camera and whether there is a location. When you use an AI tool there, the AI model on your computer looks at a few stills from each video and describes what they show. The sound is not analyzed.
+- **Recognizing films.** It compares the names of film files with a list of films that comes with TidyAI, to find their year and genre. This happens on your computer, and film names are not sent anywhere.
 
 To show which files you opened lately, it reads the list of recently opened files that your system keeps. It uses only the entries for the folder you chose, and keeps no copy of the list.
 
@@ -19,7 +21,7 @@ To find AI models you already have, it looks in the model folders of other AI ap
 
 ## The AI model
 
-Typed requests are read by an AI model that runs on your computer. Pictures are looked at by a model on your computer too. Your requests, file names, pictures and files are not sent to an online AI service. The model can be wrong, so TidyAI shows a preview before it changes anything.
+Typed requests are read by an AI model that runs on your computer. Pictures and stills from videos are looked at by a model on your computer too. Your requests, file names, pictures, videos and files are not sent to an online AI service. The model can be wrong, so TidyAI shows a preview before it changes anything.
 
 ## What TidyAI stores
 
@@ -30,7 +32,8 @@ These stay on your computer, in TidyAI's own data folders:
 - the AI models you downloaded
 - a short description of each picture the AI model has looked at, with a suggested name, a group and a few search words, so it doesn't have to look again. The picture itself, its name and its folder are not stored with it. You can remove these descriptions in Images
 - for photos checked for faces: where the faces are, the size and sharpness of the photo, and a small code to find near copies. No picture of a face and nothing that identifies a person is stored. The same button in Images removes this
-- a history of requests and changes, including file names and folder paths, so you can undo them. If you save descriptions or text from pictures to a file, the history includes that text
+- the same kind of description for each video the AI model has looked at. You can remove these in Videos
+- a history of requests and changes, including file names and folder paths, so you can undo them. If you save descriptions or text from pictures or videos to a file, the history includes that text
 - technical logs of the AI model
 
 You can clear history, or choose how long it is kept, in Settings. If you installed TidyAI from the Microsoft Store, uninstalling it removes its app data. Your own files are never removed.
@@ -39,13 +42,15 @@ Edited pictures are saved as new files in a “TidyAI copies” folder inside th
 
 Collages and videos you make in Memories are saved there too, without the hidden details of the photos. They show the title and dates you leave turned on. Music you add is read only to put it in the video. TidyAI doesn't send them to anyone. If you press Share, your system passes the file to the app you choose.
 
+Edited videos go to the same folder. Smaller, converted and silent copies are made without the location, date and camera of the original.
+
 ## Folder reports
 
 A folder report is saved only where you choose, and TidyAI never sends it anywhere. File and folder names are left out unless you turn them on. Who sees a saved report is up to you.
 
 ## When TidyAI goes online
 
-TidyAI goes online only to download an AI model, after you ask for it. The AI tools for pictures need a model of their own. The files come from [Hugging Face](https://huggingface.co/privacy), which receives your IP address and the name of the model, as any website you download from does.
+TidyAI goes online only to download an AI model, after you ask for it. The AI tools for pictures and videos need a model of their own. The files come from [Hugging Face](https://huggingface.co/privacy), which receives your IP address and the name of the model, as any website you download from does.
 
 Links in the app, such as "Report a problem", open in your browser. A report is a public GitHub issue that you write and send yourself. [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement) covers it.
 

@@ -8,6 +8,8 @@ import { countOf, errorText, reportUrl, tidy } from "../lib/service";
 import type { PlanGroup, RunResult } from "../lib/types";
 
 interface Props {
+  /** The screen it belongs to. */
+  section?: "Images" | "Videos";
   plan: PicturePreview;
   /** Makes new files and leaves the originals alone. */
   copies: boolean;
@@ -18,7 +20,7 @@ interface Props {
 const PAGE = 60;
 
 /** Every change with its picture. Nothing happens until Apply. */
-export function ImagesPreview({ plan, copies, onCancel, onApplied }: Props) {
+export function ImagesPreview({ section = "Images", plan, copies, onCancel, onApplied }: Props) {
   const [unticked, setUnticked] = useState<Set<number>>(new Set());
   const [applying, setApplying] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -61,7 +63,7 @@ export function ImagesPreview({ plan, copies, onCancel, onApplied }: Props) {
       <div className="stack" style={{ gap: 6 }}>
         <nav className="small" aria-label="Breadcrumb">
           <button type="button" className="link-btn" style={{ fontSize: 13 }} onClick={onCancel} disabled={applying}>
-            Images
+            {section}
           </button>{" "}
           › {plan.folderName}
         </nav>
@@ -88,7 +90,7 @@ export function ImagesPreview({ plan, copies, onCancel, onApplied }: Props) {
       ))}
 
       <p className="small">
-        <a href={reportUrl("Images")} target="_blank" rel="noreferrer">
+        <a href={reportUrl(section)} target="_blank" rel="noreferrer">
           Report a problem with this result
         </a>
       </p>

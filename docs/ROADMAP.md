@@ -38,6 +38,13 @@
 - [x] Find moments: this week in past years, trips, special days, the best of a year
 - [x] Collages, framed photos and animated videos in four styles, with your own music
 
+## v1.3: Videos
+- [x] Detect what kind of videos a folder holds, and suggest what fits
+- [x] Film mode: sort by genre, year or decade with a built-in film list, and clean up names
+- [x] Describe, name and find videos with the local vision model
+- [x] Edited copies: smaller, Full HD, MP4, no sound, sound only, no private details
+- [ ] Previews of AVI and WMV files
+
 ## Later
 - Signed installers and auto-update
 - Translations

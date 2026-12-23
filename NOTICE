@@ -4,3 +4,9 @@ Copyright 2026 The TidyAI Contributors
 This product includes software developed by third parties, including
 llama.cpp (MIT License) and Tauri (Apache-2.0 / MIT). AI model weights
 are downloaded separately and are covered by their own licenses.
+
+Videos are read and converted with Mediabunny (Mozilla Public License 2.0),
+whose source code is at https://github.com/Vanilagy/mediabunny.
+
+The list of films in src-tauri/src/videos/films.tsv.gz is made from Wikidata,
+whose data is in the public domain (CC0 1.0).

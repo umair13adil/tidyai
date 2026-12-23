@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState } from "react";
+import { isVideo, still } from "./media";
 import { errorText } from "./service";
 import type { Photo } from "./memories";
 import type { ModelDownload, PlanPreview } from "./types";
@@ -127,7 +128,7 @@ const MAX_CACHED = 1200;
 const waiting: (() => void)[] = [];
 let active = 0;
 
-/** A small version of a picture as a data URL. A few load at a time, newest first. */
+/** A small version of a picture, or a still from a video, as a data URL. A few load at a time, newest first. */
 export async function thumbnail(path: string, max: number, wanted: () => boolean = () => true): Promise<string | null> {
   const key = `${max}:${path}`;
   const hit = cache.get(key);
@@ -137,7 +138,8 @@ export async function thumbnail(path: string, max: number, wanted: () => boolean
   try {
     // It may have been scrolled away while it waited.
     if (!wanted()) return null;
-    const url = `data:image/jpeg;base64,${await invoke<string>("pictures_thumb", { path, max })}`;
+    // A bit into the video, because many start black.
+    const url = isVideo(path) ? await still(path, 0.1, max) : `data:image/jpeg;base64,${await invoke<string>("pictures_thumb", { path, max })}`;
     if (cache.size >= MAX_CACHED) cache.delete(cache.keys().next().value!);
     cache.set(key, url);
     return url;

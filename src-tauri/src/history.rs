@@ -122,9 +122,10 @@ fn pending_step_ran(step: &Step) -> bool {
         Step::CreateFolder { path } => exists(path),
         Step::Move { from, to } => !exists(from) && exists(to),
         Step::Rename { path, new_name } => !exists(path) && exists(&path.with_file_name(new_name)),
-        Step::SaveCopy { to, .. } | Step::SavePdf { to, .. } | Step::SaveText { to, .. } => {
-            exists(to)
-        }
+        Step::SaveCopy { to, .. }
+        | Step::CleanVideo { to, .. }
+        | Step::SavePdf { to, .. }
+        | Step::SaveText { to, .. } => exists(to),
         Step::SaveMade { part, to } => !exists(part) && exists(to),
     }
 }
@@ -539,7 +540,7 @@ fn view(step: &Step, state: StepState, error: Option<String>, root: &Path) -> St
         Step::CreateFolder { path } => ("create folder", format!("{}/", rel(path, root))),
         Step::Move { from, to } => ("move", format!("{} → {}", rel(from, root), rel(to, root))),
         Step::Rename { path, new_name } => ("rename", format!("{} → {new_name}", rel(path, root))),
-        Step::SaveCopy { from, to, .. } => (
+        Step::SaveCopy { from, to, .. } | Step::CleanVideo { from, to } => (
             "save copy",
             format!("{} → {}", rel(from, root), rel(to, root)),
         ),

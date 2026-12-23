@@ -25,6 +25,7 @@ pub mod scan;
 pub mod settings;
 pub mod skills;
 pub mod tools;
+pub mod videos;
 
 use std::path::{Path, PathBuf};
 use tauri::{Manager, RunEvent};
@@ -118,6 +119,7 @@ pub fn run() {
             tauri_app.manage(app::AppState::new(paths));
             tauri_app.manage(report::commands::ReportState::default());
             tauri_app.manage(pictures::PictureState::default());
+            tauri_app.manage(videos::VideoState::default());
             tauri_app.manage(made::Made::default());
             tauri_app.manage(files::FilesState::default());
             let args: Vec<String> = std::env::args_os()
@@ -200,6 +202,14 @@ pub fn run() {
             pictures::pictures_preview,
             pictures::pictures_seen,
             pictures::pictures_forget,
+            videos::videos_list,
+            videos::videos_size,
+            videos::videos_read,
+            videos::videos_look,
+            videos::videos_find,
+            videos::videos_seen,
+            videos::videos_forget,
+            videos::videos_preview,
         ])
         .build(tauri::generate_context!())
         .expect("error while building TidyAI")

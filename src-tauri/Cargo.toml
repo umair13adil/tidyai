@@ -3,7 +3,7 @@ members = ["explorer-menu"]
 
 [package]
 name = "tidy"
-version = "1.2.0"
+version = "1.3.0"
 description = "A local-first agent harness that organizes files safely with a small local model"
 authors = ["The TidyAI Contributors"]
 license = "Apache-2.0"
@@ -41,6 +41,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 kamadak-exif = "0.6"
 trash = "5"
 base64 = "0.22"
+flate2 = "1"
 rten = { version = "0.28", default-features = false, features = ["onnx_format"] }
 rten-tensor = "0.28"
 

@@ -233,7 +233,7 @@ export interface HistoryStep {
 export interface HistoryRun {
   id: string;
   title: string;
-  kind: SuggestionId | "pictures";
+  kind: SuggestionId | "pictures" | "videos";
   folder: string;
   folderName: string;
   /** Unix seconds. */

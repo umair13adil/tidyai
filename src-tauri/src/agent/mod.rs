@@ -28,6 +28,11 @@ pub enum Step {
         to: PathBuf,
         edit: Edit,
     },
+    /// A copy of a video without the place, date and camera stored in it.
+    CleanVideo {
+        from: PathBuf,
+        to: PathBuf,
+    },
     /// One PDF with a page for each picture.
     SavePdf {
         pages: Vec<PathBuf>,
@@ -51,6 +56,7 @@ impl Step {
     pub fn new_file(&self) -> Option<&Path> {
         match self {
             Step::SaveCopy { to, .. }
+            | Step::CleanVideo { to, .. }
             | Step::SavePdf { to, .. }
             | Step::SaveText { to, .. }
             | Step::SaveMade { to, .. } => Some(to),
