@@ -28,6 +28,7 @@ export function Preview({ plan, onCancel, onApplied, onRestyled }: Props) {
   const [error, setError] = useState<string | null>(null);
   const readOnly = plan.skill === "largest_files" || plan.skill === "oldest_files";
   const verb = plan.skill === "rename_screenshots" || plan.skill === "rename_by_content" ? "rename" : "move";
+  const duplicates = plan.skill === "find_duplicates";
   const recorded = useRef<string | null>(null);
 
   // A read-only result changes nothing, but it still goes to History so a
@@ -120,7 +121,8 @@ export function Preview({ plan, onCancel, onApplied, onRestyled }: Props) {
         ) : (
           <span>
             {verb === "rename" ? "Rename" : "Move"} <strong>{countOf(files, "file")}</strong>
-            {verb === "move" && (
+            {duplicates && " to one folder to review"}
+            {verb === "move" && !duplicates && (
               <>
                 {" "}
                 into <strong>{countOf(folders, "folder")}</strong>
@@ -158,7 +160,7 @@ export function Preview({ plan, onCancel, onApplied, onRestyled }: Props) {
       <section className="card tree-col" aria-labelledby="after-title">
         <header>
           <h2 id="after-title" className="h2">
-            {readOnly ? "Results" : verb === "rename" ? "New names" : "Where files go"}
+            {readOnly ? "Results" : verb === "rename" ? "New names" : duplicates ? "Kept files, with their extra copies below" : "Where files go"}
           </h2>
           {!readOnly && <span className="small">Untick anything you want to leave alone</span>}
         </header>

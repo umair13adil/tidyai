@@ -20,6 +20,10 @@
   --danger-text: #9f1239;
   --danger-bg: #ffe4e6;
   --slate: #475569;
+  --slate-text: #334155;
+  --slate-bg: #e2e8f0;
+  --on-teal: #ffffff;
+  --disabled: #b8c4c2;
   --radius: 14px;
 
   font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -27,9 +31,37 @@
   line-height: 1.45;
   color: var(--text);
   background: var(--bg);
+  color-scheme: light dark;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Follows the system setting. Every color above has a dark value here. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e6efed;
+    --muted: #9fb1ae;
+    --border: #2a3937;
+    --border-strong: #40524f;
+    --bg: #0f1716;
+    --surface: #172221;
+    --sunken: #1f2d2b;
+    --teal: #2dd4bf;
+    --teal-hover: #5eead4;
+    --teal-50: #15332f;
+    --warn: #fbbf24;
+    --warn-text: #fcd34d;
+    --warn-bg: #3a2c0c;
+    --danger: #fb7185;
+    --danger-text: #fda4af;
+    --danger-bg: #43141f;
+    --slate: #64748b;
+    --slate-text: #cbd5e1;
+    --slate-bg: #2b3745;
+    --on-teal: #06201d;
+    --disabled: #40524f;
+  }
 }
 
 * {
@@ -147,12 +179,12 @@ a:hover {
 .btn-primary {
   background: var(--teal);
   border-color: var(--teal);
-  color: #ffffff;
+  color: var(--on-teal);
 }
 
 .btn-primary:hover {
   background: var(--teal-hover);
-  color: #ffffff;
+  color: var(--on-teal);
 }
 
 .btn-sm {
@@ -536,8 +568,8 @@ a:hover {
 }
 
 .pill.slate {
-  color: #334155;
-  background: #e2e8f0;
+  color: var(--slate-text);
+  background: var(--slate-bg);
 }
 
 .dialog-backdrop {
@@ -671,16 +703,16 @@ a:hover {
   border-radius: 9px;
   border: none;
   background: var(--teal);
-  color: #ffffff;
+  color: var(--on-teal);
   cursor: pointer;
 }
 
 .request-box .send-btn svg {
-  color: #ffffff;
+  color: var(--on-teal);
 }
 
 .send-btn:disabled {
-  background: #b8c4c2;
+  background: var(--disabled);
   cursor: default;
 }
 
@@ -866,10 +898,11 @@ a:hover {
   height: 64px;
   border-radius: 32px;
   background: var(--teal);
-  color: #ffffff;
+  color: var(--on-teal);
 }
 
 .done-check.undone {
+  color: #ffffff;
   background: var(--slate);
 }
 
@@ -1241,4 +1274,55 @@ ul.model-list {
     width: 52px;
     height: 52px;
   }
+}
+
+/* ---------- drop a folder on the window ---------- */
+
+.drop-zone {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  padding: 20px;
+  background: rgba(15, 31, 29, 0.45);
+  pointer-events: none;
+}
+
+.drop-zone > div {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 2px dashed var(--teal);
+  border-radius: 16px;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 20;
+  max-width: calc(100% - 32px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  color: var(--danger-text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+kbd {
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 13px;
+  background: var(--sunken);
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }

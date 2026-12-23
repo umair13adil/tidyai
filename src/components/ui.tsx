@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { downloadPercent, formatTimeLeft, tidy, useModelStatus } from "../lib/service";
 import type { Suggestion, SuggestionId } from "../lib/types";
 import { Icon, type IconName } from "./Icon";
-import { ReadingProgress } from "./ReadingProgress";
+import { WorkProgress } from "./WorkProgress";
 
 export function ProgressBar({ value, label }: { value: number | null; label: string }) {
   if (value === null) {
@@ -41,6 +41,7 @@ export const suggestionIcons: Record<SuggestionId, IconName> = {
   oldest_files: "clock",
   rename_screenshots: "rename",
   rename_by_content: "sparkle",
+  find_duplicates: "copy",
 };
 
 export function SuggestionCard({ suggestion, onPick, disabled }: { suggestion: Suggestion; onPick: () => void; disabled?: boolean }) {
@@ -140,7 +141,7 @@ export function RequestBox({ folder, folderName, onSubmit }: RequestBoxProps) {
           {busy ? (status.state === "ready" ? "Working out a plan…" : "Starting the AI model. The first request takes longer.") : note}
         </p>
       )}
-      {busy && <ReadingProgress />}
+      {busy && <WorkProgress />}
       {ready && recent.length > 0 && (
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
           <span className="small">Ask again:</span>

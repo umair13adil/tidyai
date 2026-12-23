@@ -4,6 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import type {
@@ -55,6 +56,14 @@ export const tidy = {
 
   suggestedFolders: () => invoke<SuggestedFolder[]>("suggested_folders"),
   addFolder: (path: string) => invoke<void>("add_folder", { path }),
+  /** The folder TidyAI was opened with, for example from File Explorer. */
+  takeOpenedFolder: () => invoke<string | null>("take_opened_folder"),
+  /** Fires when a folder is opened with TidyAI while it is already running. */
+  onFolderOpened: (fn: () => void) => listen("folder-opened", () => fn()),
+  onDragDrop: (fn: (e: { over: boolean; paths: string[] }) => void) =>
+    getCurrentWebview().onDragDropEvent(({ payload }) =>
+      fn({ over: payload.type === "enter" || payload.type === "over", paths: payload.type === "drop" ? payload.paths : [] }),
+    ),
   scanFolder: (path: string) => invoke<FolderSnapshot>("scan_folder", { path }),
   suggestions: (path: string) => invoke<Suggestion[]>("suggestions", { path }),
   previewSuggestion: (path: string, skill: SuggestionId) => invoke<PlanPreview>("preview_suggestion", { path, skill }),

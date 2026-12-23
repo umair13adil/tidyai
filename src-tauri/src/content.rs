@@ -5,6 +5,7 @@
 //! So each file is read by a second copy of TidyAI (`tidy --read-document <file>`)
 //! that has a time limit and can only print text.
 
+use crate::report::is_online_only;
 use std::{
     fs,
     io::{Read, Write},
@@ -22,7 +23,7 @@ const TIME_LIMIT: Duration = Duration::from_secs(45);
 /// Text from the start of the document. None if there is none to read.
 pub fn read(path: &Path) -> Option<String> {
     let meta = fs::metadata(path).ok()?;
-    if meta.len() > MAX_BYTES || only_in_cloud(&meta) {
+    if meta.len() > MAX_BYTES || is_online_only(&meta) {
         return None;
     }
     let mut cmd = Command::new(std::env::current_exe().ok()?);
@@ -117,21 +118,6 @@ fn shorten(text: &str) -> String {
         .filter(|l| !l.is_empty())
         .collect();
     lines.join("\n").chars().take(MAX_CHARS).collect()
-}
-
-/// OneDrive shows files that are not on this computer. Reading one downloads it.
-#[cfg(windows)]
-pub fn only_in_cloud(meta: &fs::Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    const OFFLINE: u32 = 0x1000;
-    const RECALL_ON_OPEN: u32 = 0x4_0000;
-    const RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
-    meta.file_attributes() & (OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) != 0
-}
-
-#[cfg(not(windows))]
-pub fn only_in_cloud(_: &fs::Metadata) -> bool {
-    false
 }
 
 #[cfg(not(windows))]

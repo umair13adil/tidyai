@@ -26,13 +26,14 @@
 
 TidyAI is two things in one repo:
 
-- **A desktop assistant** that will organize your files from plain-language requests.
+- **A desktop assistant** that organizes your files from plain-language requests.
 - **An agent harness** written in Rust: the code around the model that limits what it can propose, checks every step and makes the result reversible.
 
-You'll be able to ask for things like:
+You can ask for things like:
 
 > "Sort my Downloads folder by file type"
-> "Rename these holiday photos by the date they were taken"
+> "Rename my scans by what is in them"
+> "Find duplicate files"
 > "Show me the biggest files I haven't opened in a year"
 
 The model runs locally through [llama.cpp](https://github.com/ggml-org/llama.cpp), so your files and requests stay on your machine. The target is an ordinary laptop with **8 GB of RAM** and integrated graphics.
@@ -97,7 +98,7 @@ request ─▶ local model ─▶ plan (JSON) ─▶ policy check ─▶ preview
                                                                                       └─▶ undo
 ```
 
-- **The model picks, Rust plans.** The model's reply is held to a JSON schema that can only name one of TidyAI's built-in actions (sort by type, group by month, rename screenshots, largest or oldest files). Rust code then builds the plan, which can only use three operations: `create_folder`, `move` and `rename`. There is no delete and no shell.
+- **The model picks, Rust plans.** The model's reply is held to a JSON schema that can only name one of TidyAI's built-in actions (sort by type, group by month, rename screenshots, rename documents by content, find duplicates, largest or oldest files). Rust code then builds the plan, which can only use three operations: `create_folder`, `move` and `rename`. There is no delete and no shell.
 - **One policy gate.** Every step is checked against the folders you allowed, with symlinks resolved, and again just before it runs.
 - **Human approval.** Nothing runs until you've seen the full list of changes.
 - **Journal first.** Each operation is written to disk before it runs, so a run can be undone, even after a crash.
@@ -119,14 +120,15 @@ A plan looks like this:
 
 | Part | Today | Still to do |
 |---|---|---|
-| Model setup | ✅ Finds existing GGUF models (llama.cpp, Hugging Face, LM Studio, Ollama), resumable download with SHA-256 check, picks a smaller model under 8 GB | GPU detection on Windows and Linux |
+| Model setup | ✅ Finds existing GGUF models (llama.cpp, Hugging Face, LM Studio, Ollama), resumable download with SHA-256 check, picks a smaller model under 8 GB, checks memory and graphics card, keeps several models | |
 | Local model (`llm`) | ✅ Starts llama-server, routes typed requests with schema-constrained output | Multi-step requests |
-| Skills (`skills`) | ✅ Sort by type, group by month, rename screenshots, largest and oldest files | Duplicates, bulk rename by pattern |
+| Skills (`skills`) | ✅ Sort by type, group by month, rename screenshots, rename documents by content, move duplicates aside, largest and oldest files | Bulk rename by pattern |
 | Safety rules (`policy`) | ✅ Allowed folders with symlinks resolved, system folders and `..` blocked, name checks, step limit, checked at preview and again at apply | |
 | Execution (`executor`) | ✅ Create, move and rename without overwriting | Moves across drives |
 | History and undo (`history`, `journal`) | ✅ Saved to disk per run with the request, model choice, plan and each step; undo from History, also after a crash or after the folder was removed from TidyAI | Remove empty folders on undo |
 | Folder reports (`report`) | ✅ Statistics for any folder, saved as a self-contained page, names hidden by default | PDF export |
-| Desktop UI | ✅ Welcome, folder picker, snapshot, preview, done, reports, history, settings | Installers, signing |
+| Desktop UI | ✅ Welcome, folder picker, snapshot, preview, done, reports, history, settings, dark theme, drop a folder on the window | |
+| Windows | ✅ Installer with "Open in TidyAI" in File Explorer, Microsoft Store package | Signed installer |
 
 ## Download
 
@@ -206,10 +208,11 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit together
 
 ## Roadmap
 
-- [ ] v0.1: Organize a folder with preview and undo (macOS + Windows)
-- [ ] v0.2: Bulk rename and folder summary
-- [ ] v0.3: Duplicate and large-file finder, Linux packages
-- [ ] v0.4: Model picker (smaller models for 4 GB machines, larger for 16 GB+)
+- [x] v0.1: Organize a folder with preview and undo (macOS + Windows)
+- [x] v0.2: Rename documents by content, folder report
+- [x] v0.3: Duplicate and large-file finder
+- [ ] Linux packages
+- [x] v0.4: Model picker (smaller models for 4 GB machines, larger for 16 GB+)
 - [ ] Signed installers and auto-update
 
 Full details in [docs/ROADMAP.md](docs/ROADMAP.md).

@@ -1,20 +1,22 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { ReadingProgress } from "../components/ReadingProgress";
+import { WorkProgress } from "../components/WorkProgress";
 import { RequestBox, SuggestionCard } from "../components/ui";
 import { countOf, errorText, tidy, undoProblem } from "../lib/service";
 import type { PlanPreview, RunResult, Suggestion } from "../lib/types";
 
 interface Props {
   result: RunResult;
+  /** Files got new names and stayed where they were. */
+  renamed: boolean;
   folder: string;
   onPreview: (plan: PlanPreview) => void;
   onHistory: () => void;
 }
 
 /** The end of a run. Undo stays right here, and every run is also in History. */
-export function Done({ result, folder, onPreview, onHistory }: Props) {
+export function Done({ result, renamed, folder, onPreview, onHistory }: Props) {
   const [undone, setUndone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [undoing, setUndoing] = useState(false);
@@ -58,7 +60,7 @@ export function Done({ result, folder, onPreview, onHistory }: Props) {
     }
   }
 
-  const verb = result.newFolders === 0 ? "Renamed" : "Moved";
+  const verb = renamed ? "Renamed" : "Moved";
   return (
     <main className="main">
       <section className="card done-card">
@@ -106,7 +108,7 @@ export function Done({ result, folder, onPreview, onHistory }: Props) {
               <SuggestionCard key={s.id} suggestion={s} onPick={() => preview(s)} disabled={busy} />
             ))}
           </div>
-          {busy && <ReadingProgress />}
+          {busy && <WorkProgress />}
         </section>
       )}
 

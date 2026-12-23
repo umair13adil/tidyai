@@ -25,7 +25,7 @@ function formatTime(secs: number): string {
 function summary(run: HistoryRun): string {
   if (run.status === "read_only") return "Looked only, nothing changed";
   if (run.status === "running") return "Didn’t finish. Undo puts back what moved.";
-  const verb = run.kind === "rename_screenshots" ? "renamed" : "moved";
+  const verb = run.kind.startsWith("rename") ? "renamed" : "moved";
   const parts = [`${countOf(run.moved, "file")} ${verb}`];
   if (run.newFolders > 0) parts.push(`${countOf(run.newFolders, "new folder")}`);
   if (run.skipped > 0) parts.push(`${run.skipped} skipped`);

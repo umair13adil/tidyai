@@ -12,7 +12,7 @@ interface Props {
   onAddFolder: () => void;
 }
 
-const items: { id: Section; label: string; icon: IconName }[] = [
+export const sections: { id: Section; label: string; icon: IconName }[] = [
   { id: "home", label: "Home", icon: "home" },
   { id: "reports", label: "Reports", icon: "bars" },
   { id: "history", label: "History", icon: "clock" },
@@ -26,7 +26,7 @@ export function Sidebar({ section, onNavigate, folders, activeFolderId, onOpenFo
         <Logo size={30} />
         TidyAI
       </div>
-      {items.map((item) => (
+      {sections.map((item) => (
         <button
           key={item.id}
           type="button"

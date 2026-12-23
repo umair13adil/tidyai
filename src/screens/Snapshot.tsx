@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
-import { ReadingProgress } from "../components/ReadingProgress";
+import { WorkProgress } from "../components/WorkProgress";
 import { RequestBox, SuggestionCard } from "../components/ui";
 import { countOf, errorText, formatBytes, tidy } from "../lib/service";
 import type { FolderSnapshot, PlanPreview, Suggestion } from "../lib/types";
@@ -116,6 +116,7 @@ export function Snapshot({ folder, onPreview, onChangeFolder }: Props) {
         </div>
       </div>
 
+      {snap.files > 0 && (
       <section className="card stack" style={{ gap: 14 }} aria-labelledby="types-title">
         <h2 id="types-title" className="h2">
           What is in here
@@ -135,6 +136,7 @@ export function Snapshot({ folder, onPreview, onChangeFolder }: Props) {
           ))}
         </ul>
       </section>
+      )}
 
       <section className="stack" style={{ gap: 10 }} aria-labelledby="suggestions-title">
         <h2 id="suggestions-title" className="h2">
@@ -145,13 +147,19 @@ export function Snapshot({ folder, onPreview, onChangeFolder }: Props) {
             {error}
           </p>
         )}
-        {suggestions.length === 0 && <p className="small">Nothing to suggest here. This folder already looks tidy.</p>}
+        {suggestions.length === 0 && (
+          <p className="small">
+            {snap.files === 0
+              ? "There are no files directly in this folder. Add files to it, or choose another folder."
+              : "Nothing to suggest here. This folder already looks tidy."}
+          </p>
+        )}
         <div className="grid-3">
           {suggestions.map((s) => (
             <SuggestionCard key={s.id} suggestion={s} onPick={() => pick(s)} disabled={busy} />
           ))}
         </div>
-        {busy && <ReadingProgress />}
+        {busy && <WorkProgress />}
       </section>
 
       <RequestBox folder={folder} folderName={snap.name} onSubmit={async (text) => onPreview(await tidy.previewRequest(folder, text))} />

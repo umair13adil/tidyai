@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
-import { Sidebar, type Section } from "./components/Sidebar";
-import { tidy } from "./lib/service";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { DropFolder } from "./components/DropFolder";
+import { Sidebar, sections, type Section } from "./components/Sidebar";
+import { errorText, tidy } from "./lib/service";
+import { useShortcuts } from "./lib/shortcuts";
 import type { AllowedFolder, PlanPreview, RunResult } from "./lib/types";
 import { Done } from "./screens/Done";
 import { History } from "./screens/History";
@@ -12,7 +14,7 @@ import { Snapshot } from "./screens/Snapshot";
 import { Welcome } from "./screens/Welcome";
 
 type Stage = "loading" | "welcome" | "pick" | "app";
-type HomeView = { kind: "snapshot" } | { kind: "preview"; plan: PlanPreview } | { kind: "done"; result: RunResult };
+type HomeView = { kind: "snapshot" } | { kind: "preview"; plan: PlanPreview } | { kind: "done"; result: RunResult; renamed: boolean };
 
 export default function App() {
   const [stage, setStage] = useState<Stage>("loading");
@@ -20,6 +22,10 @@ export default function App() {
   const [folders, setFolders] = useState<AllowedFolder[]>([]);
   const [folder, setFolder] = useState<string | null>(null);
   const [home, setHome] = useState<HomeView>({ kind: "snapshot" });
+
+  // Changes to scan the folder on screen again.
+  const [scan, setScan] = useState(0);
+  const [openError, setOpenError] = useState<string | null>(null);
 
   const refreshFolders = useCallback(async () => {
     const info = await tidy.launchInfo();
@@ -32,7 +38,10 @@ export default function App() {
   // Welcome, unless a model is already set up and only the folder is missing.
   useEffect(() => {
     Promise.all([refreshFolders(), tidy.getModel()])
-      .then(([info, model]) => setStage(!info.firstRun ? "app" : model.path ? "pick" : "welcome"))
+      .then(async ([info, model]) => {
+        if (info.firstRun && !model.path) return setStage("welcome");
+        if (!(await openRequested())) setStage(info.firstRun ? "pick" : "app");
+      })
       .catch(() => setStage("welcome"));
   }, [refreshFolders]);
 
@@ -42,6 +51,58 @@ export default function App() {
     setSection("home");
   };
 
+  /** Adds a folder that was dropped on the window or opened from the file manager. */
+  async function addAndOpen(path: string): Promise<boolean> {
+    setOpenError(null);
+    try {
+      await tidy.addFolder(path);
+      await refreshFolders();
+      openFolder(path);
+      setStage("app");
+      return true;
+    } catch (err) {
+      setOpenError(errorText(err));
+      return false;
+    }
+  }
+
+  /** Opens the folder TidyAI was started with. False if there is none. */
+  async function openRequested(): Promise<boolean> {
+    const path = await tidy.takeOpenedFolder();
+    return path !== null && (await addAndOpen(path));
+  }
+
+  // During Welcome the request waits until that step is finished.
+  const requested = useRef(() => {});
+  requested.current = () => {
+    if (stage === "app" || stage === "pick") openRequested();
+  };
+  useEffect(() => {
+    const stop = tidy.onFolderOpened(() => requested.current());
+    return () => {
+      stop.then((off) => off());
+    };
+  }, []);
+
+  useShortcuts({
+    addFolder: () => {
+      if (stage !== "app") return;
+      setOpenError(null);
+      setStage("pick");
+    },
+    section: (i) => stage === "app" && setSection(sections[i].id),
+    rescan: () => setScan((n) => n + 1),
+  });
+
+  const openErrorToast = openError && (
+    <div className="toast" role="alert">
+      <span>{openError}</span>
+      <button type="button" className="btn btn-sm" onClick={() => setOpenError(null)}>
+        Close
+      </button>
+    </div>
+  );
+
   if (stage === "loading") {
     return <div className="app" aria-busy="true" />;
   }
@@ -50,7 +111,11 @@ export default function App() {
     return (
       <div className="app">
         <div className="first-run">
-          <Welcome onStart={() => setStage("pick")} />
+          <Welcome
+            onStart={async () => {
+              if (!(await openRequested())) setStage("pick");
+            }}
+          />
         </div>
       </div>
     );
@@ -61,6 +126,7 @@ export default function App() {
       <div className="app">
         <div className="first-run">
           <PickFolder
+            onCancel={folders.length > 0 ? () => setStage("app") : undefined}
             onPicked={async (path) => {
               await refreshFolders();
               openFolder(path);
@@ -68,6 +134,8 @@ export default function App() {
             }}
           />
         </div>
+        <DropFolder onDrop={addAndOpen} />
+        {openErrorToast}
       </div>
     );
   }
@@ -84,7 +152,7 @@ export default function App() {
       <main className="main">
         <div className="card empty">
           <p className="h2">No folders yet</p>
-          <p className="small">Add a folder and TidyAI will show what is in it.</p>
+          <p className="small">Add a folder, or drop one on this window, and TidyAI will show what is in it.</p>
           <button type="button" className="btn btn-primary" onClick={() => setStage("pick")}>
             Add folder
           </button>
@@ -92,18 +160,27 @@ export default function App() {
       </main>
     );
   } else if (home.kind === "preview") {
-    content = <Preview plan={home.plan} onCancel={() => setHome({ kind: "snapshot" })} onApplied={(result) => setHome({ kind: "done", result })} onRestyled={(plan) => setHome({ kind: "preview", plan })} />;
+    const renamed = home.plan.skill.startsWith("rename");
+    content = (
+      <Preview
+        plan={home.plan}
+        onCancel={() => setHome({ kind: "snapshot" })}
+        onApplied={(result) => setHome({ kind: "done", result, renamed })}
+        onRestyled={(plan) => setHome({ kind: "preview", plan })}
+      />
+    );
   } else if (home.kind === "done") {
     content = (
       <Done
         result={home.result}
+        renamed={home.renamed}
         folder={folder}
         onPreview={(plan) => setHome({ kind: "preview", plan })}
         onHistory={() => setSection("history")}
       />
     );
   } else {
-    content = <Snapshot folder={folder} onPreview={(plan) => setHome({ kind: "preview", plan })} onChangeFolder={() => setStage("pick")} />;
+    content = <Snapshot key={scan} folder={folder} onPreview={(plan) => setHome({ kind: "preview", plan })} onChangeFolder={() => setStage("pick")} />;
   }
 
   return (
@@ -119,6 +196,8 @@ export default function App() {
       <div className="stack spacer" style={{ minWidth: 0 }}>
         {content}
       </div>
+      <DropFolder onDrop={addAndOpen} />
+      {openErrorToast}
     </div>
   );
 }
