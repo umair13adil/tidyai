@@ -63,6 +63,10 @@ Apps, code projects and saved web pages inside the folder are counted but never 
 
 <p align="center"><img src="docs/screenshots/folder-snapshot.png" alt="Folder snapshot: 382 files in 8 subfolders, a breakdown by type and the next steps the AI model recommends, each with a reason" width="820"></p>
 
+The Files tab lists every file in the folder and its subfolders. Choose what comes first: newest, oldest, recently opened, least used, largest, or by type. Show it as a list, with details, as a grid or in sections. TidyAI reads documents and lists changes in the same order.
+
+<p align="center"><img src="docs/screenshots/files.png" alt="Files tab: a folder grouped by type, with pictures shown as thumbnails" width="820"></p>
+
 ### 4. Preview every change before anything happens
 
 Each plan is shown in full before it runs. Untick any file you want to leave alone. When names clash, TidyAI adds a number or skips the file, whichever you choose. It never overwrites and nothing is ever deleted.

@@ -99,6 +99,22 @@ const paths = {
       <rect x="13" y="13" width="7" height="7" rx="1" />
     </>
   ),
+  list: <path d="M4 6h16M4 12h16M4 18h16" />,
+  details: <path d="M4 6h8M4 12h8M4 18h8M17 6h3M17 12h3M17 18h3" />,
+  sections: (
+    <>
+      <path d="M4 4h8M4 14h8" />
+      <rect x="4" y="7" width="16" height="3.5" rx="1" />
+      <rect x="4" y="17" width="16" height="3.5" rx="1" />
+    </>
+  ),
+  music: (
+    <>
+      <circle cx="7" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
+      <path d="M10 18V5l11-2v13" />
+    </>
+  ),
   copy: (
     <>
       <rect x="8" y="8" width="12" height="12" rx="2" />

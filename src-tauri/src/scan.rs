@@ -19,6 +19,8 @@ pub struct FileInfo {
     pub path: PathBuf,
     pub name: String,
     pub size: u64,
+    /// When it was made or put here. The modified date if the disk doesn't keep it.
+    pub created: SystemTime,
     pub modified: SystemTime,
     /// 0 for a file directly in the scanned folder.
     pub depth: usize,
@@ -110,11 +112,13 @@ pub fn scan(
         // project. The folders of the project are not.
         let below_fixed = fixed || (depth == 0 && is_project(&listing.names));
         for (name, meta) in listing.files {
+            let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
             out.files.push(FileInfo {
                 path: folder.join(&name),
                 name,
                 size: meta.len(),
-                modified: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                created: meta.created().unwrap_or(modified),
+                modified,
                 depth,
                 fixed,
             });

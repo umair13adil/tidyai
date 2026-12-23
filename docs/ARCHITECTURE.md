@@ -38,6 +38,8 @@ Taking files out of subfolders is only recommended when most of them have names 
 |---|---|
 | `agent` | Plan and step types, and the request → plan → preview loop |
 | `scan` | Walks a folder and its subfolders, and marks what must stay whole |
+| `files` | The Files view: sorts and groups the files of a scan, and applies the same order to plans |
+| `recent` | When files were last opened, from the list the system keeps (Recent shortcuts on Windows, Spotlight on macOS, `recently-used.xbel` on Linux) |
 | `skills` | The built-in actions: what each would do, and the plan for it |
 | `advice` | Ranks the actions for a folder and checks what the model recommends |
 | `llm` | Starts and talks to the llama-server sidecar; holds the prompts |
