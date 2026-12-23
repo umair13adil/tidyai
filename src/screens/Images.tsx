@@ -5,13 +5,21 @@ import { PictureViewer } from "../components/PictureViewer";
 import { Thumb } from "../components/Thumb";
 import { ProgressBar } from "../components/ui";
 import { WorkProgress } from "../components/WorkProgress";
-import { forgetThumbnails, pictures, useVision, type Action, type Listing, type PictureFile, type PicturePreview } from "../lib/pictures";
+import { forgetThumbnails, pictures, useVision, type Action, type Listing, type Moment, type PictureFile, type PicturePreview, type Remembered } from "../lib/pictures";
 import { chooseFolder, countOf, describeDownload, errorText, formatBytes, percentOf, tidy, undoProblem } from "../lib/service";
 import type { AllowedFolder, RunResult } from "../lib/types";
 import { ImagesPreview } from "./ImagesPreview";
+import { Memories } from "./Memories";
 
-type View = { kind: "browse" } | { kind: "preview"; plan: PicturePreview; action: Action } | { kind: "done"; result: RunResult; action: Action };
-type Tab = "ai" | "organize" | "edit";
+type View = { kind: "browse" } | { kind: "preview"; plan: PicturePreview; action: Action } | { kind: "done"; result: RunResult; action: Action } | ({ kind: "memories" } & Remember);
+type Tab = "ai" | "organize" | "edit" | "memories";
+
+/** Moments to choose from, or one from photos the user selected. */
+interface Remember {
+  moments: Moment[];
+  chosen: boolean;
+  note: string;
+}
 
 interface Tool {
   title: string;
@@ -22,7 +30,7 @@ interface Tool {
 
 const edit = (e: Extract<Action, { kind: "edit" }>["edit"]): Action => ({ kind: "edit", edit: e });
 
-const tools: Record<Tab, Tool[]> = {
+const tools: Record<Exclude<Tab, "memories">, Tool[]> = {
   ai: [
     { title: "Rename by what they show", detail: "“IMG_2041” becomes “Two dogs on a beach”", icon: "rename", action: { kind: "rename_by_content", with_date: false } },
     { title: "Rename with date and content", detail: "“2026-05-04 Two dogs on a beach”", icon: "calendar", action: { kind: "rename_by_content", with_date: true } },
@@ -57,6 +65,9 @@ const sizes = [
   { max: 2560, label: "2560 pixels, large" },
   { max: 3840, label: "3840 pixels, 4K" },
 ];
+
+/** Photos in a memory that the user puts together. The Rust core has the same limit. */
+const MOST_CHOSEN = 20;
 
 /** How many pictures show at first, and with each "Show more". */
 const PAGE = 120;
@@ -98,8 +109,12 @@ export function Images({ folders, startFolder, onFoldersChanged, onHistory }: Pr
           onFolder={setPicked}
           onAddFolder={addFolder}
           onPlan={(plan, action) => setView({ kind: "preview", plan, action })}
+          onMemories={(m) => setView({ kind: "memories", ...m })}
         />
       </div>
+      {view.kind === "memories" && (
+        <Memories folder={folder} moments={view.moments} chosen={view.chosen} note={view.note} onBack={() => setView({ kind: "browse" })} onHistory={onHistory} />
+      )}
       {view.kind === "preview" && (
         <ImagesPreview
           plan={view.plan}
@@ -153,20 +168,23 @@ interface BrowseProps {
   onFolder: (path: string) => void;
   onAddFolder: () => Promise<void>;
   onPlan: (plan: PicturePreview, action: Action) => void;
+  onMemories: (memories: Remember) => void;
 }
 
-function Browse({ folder, folders, scan, onFolder, onAddFolder, onPlan }: BrowseProps) {
+function Browse({ folder, folders, scan, onFolder, onAddFolder, onPlan, onMemories }: BrowseProps) {
   const vision = useVision();
   const [subfolders, setSubfolders] = useState(true);
   const [listing, setListing] = useState<Listing | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [found, setFound] = useState<{ query: string; paths: Set<string>; note: string } | null>(null);
   const [shown, setShown] = useState(PAGE);
-  const [tab, setTab] = useState<Tab>("ai");
+  const [chosenTab, setTab] = useState<Tab>("ai");
   const [size, setSize] = useState(1920);
   const [text, setText] = useState("");
   const [open, setOpen] = useState<string | null>(null);
-  const [seen, setSeen] = useState(0);
+  const [seen, setSeen] = useState<Remembered>({ described: 0, checkedForFaces: 0 });
+  const [people, setPeople] = useState(false);
+  const [offered, setOffered] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -187,12 +205,33 @@ function Browse({ folder, folders, scan, onFolder, onAddFolder, onPlan }: Browse
     load().catch((err) => setError(errorText(err)));
   }, [load, scan]);
 
+  // A quick check on this computer. Without photos of people there is nothing to offer.
+  useEffect(() => {
+    let live = true;
+    setPeople(false);
+    pictures
+      .momentsOffered()
+      .then(async (on) => {
+        if (!live) return;
+        setOffered(on);
+        const has = on && (await pictures.hasPeople(folder, subfolders));
+        if (!live) return;
+        setPeople(has);
+        setSeen(await pictures.seen());
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [folder, subfolders, scan, offered]);
+
   const visible = useMemo(() => (listing?.pictures ?? []).filter((p) => !found || found.paths.has(p.path)), [listing, found]);
   // The selection wins, then the search result, then everything.
   const only = selected.size > 0 ? [...selected] : found ? [...found.paths] : [];
   const scope = { folder, subfolders, only };
   const count = only.length || (listing?.pictures.length ?? 0);
   const ready = vision.status?.ready ?? false;
+  const tab = chosenTab === "memories" && !people ? "ai" : chosenTab;
 
   async function run(work: () => Promise<void>) {
     setBusy(true);
@@ -225,6 +264,27 @@ function Browse({ folder, folders, scan, onFolder, onAddFolder, onPlan }: Browse
     setSelected(new Set());
     setShown(PAGE);
     setFound({ query, paths: new Set(result.paths), note: notes.join(" ") });
+  }
+
+  async function findMoments() {
+    const found = await pictures.moments(scope);
+    if (found.moments.length === 0) {
+      setError(
+        found.stopped
+          ? "No moments found so far. You stopped it early, so it didn’t check every photo."
+          : `No moments found among ${countOf(found.looked, "photo")}. TidyAI looks for a few sharp photos with people from the same days or years. You can also select photos yourself.`,
+      );
+      return;
+    }
+    const notes = [`From ${countOf(found.looked, "photo")}.`];
+    if (found.stopped) notes.push("You stopped it early, so it didn’t check every photo.");
+    if (found.failed > 0) notes.push(`${countOf(found.failed, "photo")} couldn’t be read.`);
+    onMemories({ moments: found.moments, chosen: false, note: notes.join(" ") });
+  }
+
+  async function useSelected() {
+    const photos = await pictures.momentPhotos(scope);
+    onMemories({ moments: [{ kind: "people", title: "", subtitle: "", photos }], chosen: true, note: "" });
   }
 
   function submit(e: FormEvent) {
@@ -307,6 +367,7 @@ function Browse({ folder, folders, scan, onFolder, onAddFolder, onPlan }: Browse
                   ["ai", "With AI"],
                   ["organize", "Organize"],
                   ["edit", "Edit copies"],
+                  ...(people ? ([["memories", "Memories"]] as const) : []),
                 ] as const
               ).map(([id, label]) => (
                 <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>
@@ -342,7 +403,25 @@ function Browse({ folder, folders, scan, onFolder, onAddFolder, onPlan }: Browse
                 </span>
               </div>
             )}
-            {tools[tab].map((t) => (
+            {tab === "memories" && (
+              <>
+                <button type="button" className="tool" disabled={busy} onClick={() => run(findMoments)}>
+                  <Icon name="sparkle" />
+                  <span className="stack" style={{ minWidth: 0 }}>
+                    <span className="tool-title">Find moments</span>
+                    <span className="small">Trips, special days and this week in past years</span>
+                  </span>
+                </button>
+                <button type="button" className="tool" disabled={busy || selected.size === 0 || selected.size > MOST_CHOSEN} onClick={() => run(useSelected)}>
+                  <Icon name="play" />
+                  <span className="stack" style={{ minWidth: 0 }}>
+                    <span className="tool-title">Use the photos I selected</span>
+                    <span className="small">For a collage, a framed photo or a video. Select 1 to {MOST_CHOSEN} below.</span>
+                  </span>
+                </button>
+              </>
+            )}
+            {tab !== "memories" && tools[tab].map((t) => (
               <button key={t.title} type="button" className="tool" disabled={busy || (tab === "ai" && !ready)} onClick={() => run(() => plan(t.action))}>
                 <Icon name={t.icon} />
                 <span className="stack" style={{ minWidth: 0 }}>
@@ -404,11 +483,23 @@ function Browse({ folder, folders, scan, onFolder, onAddFolder, onPlan }: Browse
         )}
       </section>
 
-      {(ready || seen > 0) && (
+      {!empty && (
         <footer className="row small" style={{ flexWrap: "wrap", gap: 16 }}>
-          {seen > 0 && (
+          <label className="choice">
+            <input
+              type="checkbox"
+              checked={offered}
+              disabled={busy}
+              onChange={(e) => {
+                const on = e.currentTarget.checked;
+                void run(() => pictures.momentsOffered(on).then(setOffered));
+              }}
+            />
+            Offer memories when photos show people
+          </label>
+          {(seen.described > 0 || seen.checkedForFaces > 0) && (
             <>
-              <span>TidyAI remembers descriptions of {countOf(seen, "picture")}, so it doesn’t have to look again.</span>
+              <span>{remembers(seen)}</span>
               <button type="button" className="link-btn" disabled={busy} onClick={() => run(() => pictures.forget())}>
                 Forget them
               </button>
@@ -433,6 +524,13 @@ function Browse({ folder, folders, scan, onFolder, onAddFolder, onPlan }: Browse
       )}
     </main>
   );
+}
+
+function remembers({ described, checkedForFaces }: Remembered): string {
+  const what = [];
+  if (described > 0) what.push(`descriptions of ${countOf(described, "picture")}`);
+  if (checkedForFaces > 0) what.push(`where faces are in ${countOf(checkedForFaces, "photo")}, not whose they are`);
+  return `TidyAI remembers ${what.join(", and ")}. This stays on this computer.`;
 }
 
 /** Progress, or a line of text until the first progress arrives. */

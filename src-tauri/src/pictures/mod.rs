@@ -211,6 +211,7 @@ pub async fn pictures_ask_one(
 
 /// How much TidyAI remembers about pictures.
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Remembered {
     described: usize,
     checked_for_faces: usize,
