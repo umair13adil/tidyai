@@ -3,7 +3,7 @@
 //! involved. See [`render`] for what the shared file contains.
 
 pub mod commands;
-mod duplicates;
+pub(crate) mod duplicates;
 pub mod render;
 
 pub use duplicates::Duplicates;
@@ -90,9 +90,10 @@ pub struct Progress {
 }
 
 /// A file that may have a duplicate.
-struct Candidate {
-    path: PathBuf,
-    size: u64,
+#[derive(Debug, Clone)]
+pub(crate) struct Candidate {
+    pub path: PathBuf,
+    pub size: u64,
 }
 
 /// The kind of a file. Adds a few kinds that matter outside Downloads to the
@@ -158,7 +159,7 @@ fn is_hidden(name: &str, meta: &Metadata) -> bool {
 
 /// True for files that only exist in the cloud (OneDrive and similar). Reading
 /// one would download it, so they are counted but never opened.
-fn is_online_only(meta: &Metadata) -> bool {
+pub(crate) fn is_online_only(meta: &Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -182,7 +183,7 @@ fn is_online_only(meta: &Metadata) -> bool {
 
 /// Files with more than one hard link share their data, so an extra link takes
 /// no space. Returns an id only for those files.
-fn hard_link_id(meta: &Metadata) -> Option<(u64, u64)> {
+pub(crate) fn hard_link_id(meta: &Metadata) -> Option<(u64, u64)> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;

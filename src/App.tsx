@@ -12,7 +12,7 @@ import { Snapshot } from "./screens/Snapshot";
 import { Welcome } from "./screens/Welcome";
 
 type Stage = "loading" | "welcome" | "pick" | "app";
-type HomeView = { kind: "snapshot" } | { kind: "preview"; plan: PlanPreview } | { kind: "done"; result: RunResult };
+type HomeView = { kind: "snapshot" } | { kind: "preview"; plan: PlanPreview } | { kind: "done"; result: RunResult; renamed: boolean };
 
 export default function App() {
   const [stage, setStage] = useState<Stage>("loading");
@@ -92,11 +92,20 @@ export default function App() {
       </main>
     );
   } else if (home.kind === "preview") {
-    content = <Preview plan={home.plan} onCancel={() => setHome({ kind: "snapshot" })} onApplied={(result) => setHome({ kind: "done", result })} onRestyled={(plan) => setHome({ kind: "preview", plan })} />;
+    const renamed = home.plan.skill.startsWith("rename");
+    content = (
+      <Preview
+        plan={home.plan}
+        onCancel={() => setHome({ kind: "snapshot" })}
+        onApplied={(result) => setHome({ kind: "done", result, renamed })}
+        onRestyled={(plan) => setHome({ kind: "preview", plan })}
+      />
+    );
   } else if (home.kind === "done") {
     content = (
       <Done
         result={home.result}
+        renamed={home.renamed}
         folder={folder}
         onPreview={(plan) => setHome({ kind: "preview", plan })}
         onHistory={() => setSection("history")}

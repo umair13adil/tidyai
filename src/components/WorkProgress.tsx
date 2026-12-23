@@ -4,18 +4,19 @@ import { tidy } from "../lib/service";
 import { ProgressBar } from "./ui";
 
 interface Progress {
-  done: number;
-  total: number;
-  name: string;
+  title: string;
+  detail: string;
+  /** Null when the total isn't known. */
+  percent: number | null;
 }
 
-/** Shows which document is being read, with a way to stop. */
-export function ReadingProgress() {
+/** Shows what TidyAI is reading before it can show a plan, with a way to stop. */
+export function WorkProgress() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [stopping, setStopping] = useState(false);
 
   useEffect(() => {
-    const stop = listen<Progress>("reading-progress", (e) => setProgress(e.payload));
+    const stop = listen<Progress>("work-progress", (e) => setProgress(e.payload));
     return () => void stop.then((f) => f());
   }, []);
 
@@ -24,10 +25,8 @@ export function ReadingProgress() {
     <div className="card stack" style={{ gap: 10 }} role="status">
       <div className="row" style={{ gap: 12 }}>
         <div className="spacer" style={{ minWidth: 0 }}>
-          <strong>
-            Reading document {progress.done + 1} of {progress.total}
-          </strong>
-          <div className="small truncate">{progress.name}</div>
+          <strong>{progress.title}</strong>
+          <div className="small truncate">{progress.detail}</div>
         </div>
         <button
           type="button"
@@ -42,9 +41,9 @@ export function ReadingProgress() {
         </button>
       </div>
       <div className="row">
-        <ProgressBar value={Math.floor((progress.done / progress.total) * 100)} label="Reading documents" />
+        <ProgressBar value={progress.percent} label={progress.title} />
       </div>
-      <span className="small">Documents are read on this computer. Nothing changes until you approve the new names.</span>
+      <span className="small">This happens on this computer. Nothing changes until you approve the plan.</span>
     </div>
   );
 }

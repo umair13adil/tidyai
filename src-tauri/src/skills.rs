@@ -6,6 +6,7 @@
 use crate::{
     agent::{Plan, Step},
     content, naming,
+    report::{Candidate, duplicates::MIN_BYTES, hard_link_id, is_online_only},
 };
 use chrono::{DateTime, Datelike, Local};
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,7 @@ use std::{
     collections::{BTreeMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::SystemTime,
 };
 
@@ -24,18 +26,21 @@ pub enum Skill {
     RenameScreenshots,
     /// Needs the AI model, so its plan is built by `build_names`.
     RenameByContent,
+    /// Reads files in full, so its plan is built by `build_duplicates`.
+    FindDuplicates,
     LargestFiles,
     OldestFiles,
 }
 
 impl Skill {
-    pub const ALL: [Skill; 6] = [
+    pub const ALL: [Skill; 7] = [
         Skill::SortByType,
         Skill::GroupByMonth,
         Skill::LargestFiles,
         Skill::OldestFiles,
         Skill::RenameScreenshots,
         Skill::RenameByContent,
+        Skill::FindDuplicates,
     ];
 
     pub fn label(self) -> &'static str {
@@ -44,6 +49,7 @@ impl Skill {
             Skill::GroupByMonth => "Group by month",
             Skill::RenameScreenshots => "Rename screenshots by date",
             Skill::RenameByContent => "Rename documents by content",
+            Skill::FindDuplicates => "Find duplicate files",
             Skill::LargestFiles => "Largest files",
             Skill::OldestFiles => "Oldest files",
         }
@@ -379,6 +385,15 @@ pub fn suggestions(dir: &Path, habits: &[Skill]) -> io::Result<Vec<Suggestion>> 
             habit: false,
         });
     }
+    if may_have_duplicates(dir, &files) {
+        out.push(Suggestion {
+            id: Skill::FindDuplicates,
+            title: "Find duplicate files".into(),
+            detail: "Exact copies only · includes subfolders".into(),
+            read_only: false,
+            habit: false,
+        });
+    }
     if !files.is_empty() {
         let mut sizes: Vec<u64> = files.iter().map(|f| f.size).collect();
         sizes.sort_unstable_by(|a, b| b.cmp(a));
@@ -594,7 +609,7 @@ fn build(dir: &Path, skill: Skill, files: &[FileInfo]) -> Built {
                 steps: planner.steps,
             };
         }
-        Skill::RenameByContent => {}
+        Skill::RenameByContent | Skill::FindDuplicates => {}
         Skill::RenameScreenshots => {
             let mut planner = Planner::new(dir);
             let mut items = Vec::new();
@@ -698,6 +713,169 @@ pub fn build_names(
         steps: planner.steps,
     };
     built
+}
+
+/// Where extra copies go, so the user can look before deleting them.
+pub const REVIEW_FOLDER: &str = "Duplicates to review";
+
+/// Quick guess for the suggestions: two files of one size, or subfolders to check.
+fn may_have_duplicates(dir: &Path, files: &[FileInfo]) -> bool {
+    let mut sizes = HashSet::new();
+    files
+        .iter()
+        .any(|f| f.size >= MIN_BYTES && !sizes.insert(f.size))
+        || (!files.is_empty() && !subfolders(dir).is_empty())
+}
+
+/// Files below `dir` that may have copies. Links, hidden files, files only in the
+/// cloud, and folders of apps and code projects are left out: moving one file out
+/// of a program can break it.
+pub(crate) fn duplicate_candidates(dir: &Path, cancel: &AtomicBool) -> io::Result<Vec<Candidate>> {
+    let mut out = Vec::new();
+    let mut linked = HashSet::new();
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(d) = folders.pop() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let files = match list_files(&d) {
+            Ok(f) => f,
+            Err(e) if d == dir => return Err(e),
+            Err(_) => continue,
+        };
+        for f in files {
+            let Ok(meta) = f.path.symlink_metadata() else {
+                continue;
+            };
+            let same_data = hard_link_id(&meta).is_some_and(|id| !linked.insert(id));
+            if f.size >= MIN_BYTES && !is_online_only(&meta) && !same_data {
+                out.push(Candidate {
+                    path: f.path,
+                    size: f.size,
+                });
+            }
+        }
+        folders.extend(subfolders(&d));
+    }
+    Ok(out)
+}
+
+fn subfolders(dir: &Path) -> Vec<PathBuf> {
+    const PROGRAM: &[&str] = &[
+        ".git",
+        "package.json",
+        "cargo.toml",
+        "node_modules",
+        "pom.xml",
+        "build.gradle",
+        "pyvenv.cfg",
+        "appxmanifest.xml",
+    ];
+    let program = |d: &Path| {
+        fs::read_dir(d).is_ok_and(|entries| {
+            entries.flatten().any(|e| {
+                let name = e.file_name().to_string_lossy().to_lowercase();
+                PROGRAM.contains(&name.as_str())
+                    || name.ends_with(".dll")
+                    || name.ends_with(".sln")
+                    || name.ends_with(".xcodeproj")
+            })
+        })
+    };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            // `metadata` of an entry doesn't follow links.
+            e.metadata().is_ok_and(|m| m.is_dir() && !hidden(&m))
+                && !name.starts_with('.')
+                && !name.ends_with(".app")
+                && name != REVIEW_FOLDER
+        })
+        .map(|e| e.path())
+        .filter(|p| !program(p))
+        .collect()
+}
+
+/// Moves every copy but one of each set to the review folder.
+pub(crate) fn build_duplicates(dir: &Path, sets: Vec<Vec<Candidate>>, checked: u64) -> Built {
+    let mut built = build(dir, Skill::FindDuplicates, &[]);
+    let review = dir.join(REVIEW_FOLDER);
+    let relative = |p: &Path| p.strip_prefix(dir).unwrap_or(p).display().to_string();
+    let mut planner = Planner::new(dir);
+    let mut wasted = 0;
+    for mut set in sets {
+        set.sort_by_cached_key(|c| keep_order(dir, &c.path));
+        let Some((keep, extra)) = set.split_first() else {
+            continue;
+        };
+        planner.ensure_folder(&review);
+        let mut items = Vec::new();
+        for c in extra {
+            wasted += c.size;
+            let name = c.path.file_name().unwrap_or_default().to_string_lossy();
+            let to = planner.free_name(&review, &name);
+            items.push(Item {
+                step: Some(planner.steps.len()),
+                name: relative(&c.path),
+                note: Some(human_bytes(c.size)),
+                // Copies often share a name. A number in the review folder is fine.
+                clash: false,
+            });
+            planner.steps.push(Step::Move {
+                from: c.path.clone(),
+                to,
+            });
+        }
+        built.groups.push(PlanGroup {
+            folder: relative(&keep.path),
+            count: items.len() as u64,
+            items,
+        });
+    }
+    built.moves = planner.moves();
+    built.new_folders = planner.new_folders;
+    built.before_total = checked;
+    built.unchanged = checked.saturating_sub(built.moves);
+    built.title = format!("Move duplicates in {} aside", built.folder_name);
+    built.note = Some(format!(
+        "The extra copies use {}. They go to the folder \u{201c}{REVIEW_FOLDER}\u{201d}, where you can check them and delete them yourself.",
+        human_bytes(wasted)
+    ));
+    built.plan = Plan {
+        summary: built.title.clone(),
+        steps: planner.steps,
+    };
+    built
+}
+
+/// The copy to keep sorts first: not named like a copy, closest to the top, then
+/// the oldest.
+fn keep_order(dir: &Path, path: &Path) -> (bool, usize, SystemTime, PathBuf) {
+    let modified = fs::metadata(path)
+        .and_then(|m| m.modified())
+        .unwrap_or(SystemTime::now());
+    let depth = path.strip_prefix(dir).unwrap_or(path).components().count();
+    (named_like_a_copy(path), depth, modified, path.to_path_buf())
+}
+
+/// "photo (1).jpg", "photo - Copy.jpg", "Copy of photo.jpg", "photo copy 2.jpg".
+fn named_like_a_copy(path: &Path) -> bool {
+    let stem = path
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_lowercase();
+    let base = stem.trim_end_matches(|c: char| c.is_ascii_digit());
+    let numbered = stem.ends_with(')')
+        && stem.rsplit_once(" (").is_some_and(|(_, n)| {
+            let n = n.trim_end_matches(')');
+            !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())
+        });
+    numbered || stem.starts_with("copy of ") || base.trim_end().ends_with(" copy")
 }
 
 /// The plan's steps minus the ones the user unticked, and minus folders that no
@@ -971,5 +1149,50 @@ mod tests {
         );
         assert_eq!(time_in_name("Screenshot 2026-12-01.png"), None);
         assert_eq!(time_in_name("Screenshot 1.png"), None);
+    }
+
+    #[test]
+    fn moves_extra_copies_aside_and_keeps_the_best() {
+        let dir = folder("dupes", &[]);
+        let photo = vec![7; 9000];
+        fs::create_dir_all(dir.join("Trips")).unwrap();
+        fs::create_dir_all(dir.join("app")).unwrap();
+        fs::write(dir.join("photo (1).jpg"), &photo).unwrap();
+        fs::write(dir.join("photo.jpg"), &photo).unwrap();
+        fs::write(dir.join("Trips/photo.jpg"), &photo).unwrap();
+        fs::write(dir.join("other.jpg"), vec![8; 9000]).unwrap();
+        // Part of a program, so it stays.
+        fs::write(dir.join("app/core.dll"), b"x").unwrap();
+        fs::write(dir.join("app/photo.jpg"), &photo).unwrap();
+
+        let go = AtomicBool::new(false);
+        let files = duplicate_candidates(&dir, &go).unwrap();
+        assert_eq!(files.len(), 4);
+        let (sets, _) = crate::report::duplicates::find_sets(files, u64::MAX, &go, |_| {}).unwrap();
+        let built = build_duplicates(&dir, sets, 4);
+        assert_eq!(built.groups.len(), 1);
+        assert_eq!(built.groups[0].folder, "photo.jpg");
+        assert_eq!((built.moves, built.new_folders), (2, 1));
+        let review = dir.join(REVIEW_FOLDER);
+        for s in &built.plan.steps {
+            if let Step::Move { from, to } = s {
+                assert_ne!(from, &dir.join("photo.jpg"));
+                assert_eq!(to.parent(), Some(review.as_path()));
+            }
+        }
+        crate::policy::Policy::new(vec![dir.clone()])
+            .check_plan(&built.plan)
+            .unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn knows_names_of_copies() {
+        for n in ["a (1).jpg", "a - Copy.jpg", "Copy of a.jpg", "a copy 2.jpg"] {
+            assert!(named_like_a_copy(Path::new(n)), "{n}");
+        }
+        for n in ["a.jpg", "Plan (draft).pdf", "photocopy.pdf", "2024.pdf"] {
+            assert!(!named_like_a_copy(Path::new(n)), "{n}");
+        }
     }
 }

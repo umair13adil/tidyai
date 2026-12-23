@@ -8,6 +8,7 @@ use crate::{
     memory::Memory,
     naming::{self, Facts, Style},
     policy::{self, Policy},
+    report::duplicates::{self, READ_BUDGET},
     settings::Settings,
     skills::{self, Built, FileInfo, FolderSnapshot, Skill, Suggestion},
 };
@@ -449,6 +450,8 @@ async fn build_plan(
         let (built, named, read) = name_documents(app, &dir).await?;
         t.push(read);
         (built, named)
+    } else if skill == Skill::FindDuplicates {
+        (find_duplicates(app, &dir).await?, Vec::new())
     } else {
         let d = dir.clone();
         let built = tauri::async_runtime::spawn_blocking(move || skills::build_for(&d, skill))
@@ -464,11 +467,73 @@ async fn build_plan(
 /// Reading a document takes seconds, so one plan covers at most this many.
 const MAX_DOCUMENTS: usize = 25;
 
+/// Shown while a plan takes long to build.
 #[derive(Clone, Serialize)]
-struct ReadingProgress<'a> {
-    done: usize,
-    total: usize,
-    name: &'a str,
+struct WorkProgress {
+    title: String,
+    detail: String,
+    percent: Option<usize>,
+}
+
+fn show_work(app: &AppHandle, title: String, detail: String, percent: Option<usize>) {
+    let progress = WorkProgress {
+        title,
+        detail,
+        percent,
+    };
+    let _ = app.emit("work-progress", progress);
+}
+
+/// Compares files in the folder and its subfolders.
+async fn find_duplicates(app: &AppHandle, dir: &Path) -> CmdResult<Built> {
+    let state = app.state::<AppState>();
+    let stop = state.stop_run.clone();
+    stop.store(false, Ordering::Relaxed);
+    let (dir, app) = (dir.to_path_buf(), app.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        show_work(
+            &app,
+            "Looking for duplicates".into(),
+            "Listing files".into(),
+            None,
+        );
+        let files = skills::duplicate_candidates(&dir, &stop)?;
+        let checked = files.len() as u64;
+        let mut last = Instant::now();
+        let (sets, left_out) = duplicates::find_sets(files, READ_BUDGET, &stop, |bytes| {
+            if last.elapsed() >= Duration::from_millis(200) {
+                last = Instant::now();
+                let detail = format!("Compared {}", skills::human_bytes(bytes));
+                show_work(&app, "Looking for duplicates".into(), detail, None);
+            }
+        })?;
+        let mut built = skills::build_duplicates(&dir, sets, checked);
+        if left_out > 0
+            && let Some(note) = &mut built.note
+        {
+            note.push_str(&format!(
+                " {} files were not compared because there was too much to read at once.",
+                skills::thousands(left_out)
+            ));
+        }
+        Ok(built)
+    })
+    .await
+    .map_err(err)?
+    .map_err(|e: std::io::Error| match e.kind() {
+        std::io::ErrorKind::Interrupted => "Stopped. Nothing was changed.".into(),
+        _ => e.to_string(),
+    })
+    .and_then(|b| {
+        if b.moves == 0 {
+            Err(format!(
+                "No duplicates in {} and its subfolders.",
+                b.folder_name
+            ))
+        } else {
+            Ok(b)
+        }
+    })
 }
 
 type Named = Vec<(FileInfo, Facts)>;
@@ -501,8 +566,12 @@ async fn name_documents(
             stopped = true;
             break;
         }
-        let name = doc.name.as_str();
-        let _ = app.emit("reading-progress", ReadingProgress { done, total, name });
+        show_work(
+            app,
+            format!("Reading document {} of {total}", done + 1),
+            doc.name.clone(),
+            Some(done * 100 / total),
+        );
         let path = doc.path.clone();
         let text = tauri::async_runtime::spawn_blocking(move || content::read(&path))
             .await
@@ -635,6 +704,11 @@ fn run_title(b: &Built) -> String {
                 skills::thousands(b.moves)
             )
         }
+        Skill::FindDuplicates => format!(
+            "Moved {} duplicates in {} aside",
+            skills::thousands(b.moves),
+            b.folder_name
+        ),
         Skill::LargestFiles => format!("Found the largest files in {}", b.folder_name),
         Skill::OldestFiles => format!("Found the oldest files in {}", b.folder_name),
     }

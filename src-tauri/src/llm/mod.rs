@@ -37,7 +37,7 @@ pub fn route_schema() -> serde_json::Value {
         "properties": {
             "skill": {
                 "type": "string",
-                "enum": ["sort_by_type", "group_by_month", "rename_screenshots", "rename_by_content", "largest_files", "oldest_files", "none"]
+                "enum": ["sort_by_type", "group_by_month", "rename_screenshots", "rename_by_content", "find_duplicates", "largest_files", "oldest_files", "none"]
             },
             "reply": { "type": "string", "maxLength": 200 }
         },
@@ -53,6 +53,7 @@ pub fn parse_route(content: &str) -> Result<Route, String> {
         "group_by_month" => Some(Skill::GroupByMonth),
         "rename_screenshots" => Some(Skill::RenameScreenshots),
         "rename_by_content" => Some(Skill::RenameByContent),
+        "find_duplicates" => Some(Skill::FindDuplicates),
         "largest_files" => Some(Skill::LargestFiles),
         "oldest_files" => Some(Skill::OldestFiles),
         _ => None,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
-import { ReadingProgress } from "../components/ReadingProgress";
+import { WorkProgress } from "../components/WorkProgress";
 import { RequestBox, SuggestionCard } from "../components/ui";
 import { countOf, errorText, formatBytes, tidy } from "../lib/service";
 import type { FolderSnapshot, PlanPreview, Suggestion } from "../lib/types";
@@ -151,7 +151,7 @@ export function Snapshot({ folder, onPreview, onChangeFolder }: Props) {
             <SuggestionCard key={s.id} suggestion={s} onPick={() => pick(s)} disabled={busy} />
           ))}
         </div>
-        {busy && <ReadingProgress />}
+        {busy && <WorkProgress />}
       </section>
 
       <RequestBox folder={folder} folderName={snap.name} onSubmit={async (text) => onPreview(await tidy.previewRequest(folder, text))} />

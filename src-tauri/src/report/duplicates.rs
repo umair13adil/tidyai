@@ -29,13 +29,34 @@ pub struct Duplicates {
     pub unchecked: u64,
 }
 
-/// `on_read` gets the total number of bytes read so far.
+/// Counts identical files. `on_read` gets the total number of bytes read so far.
 pub(super) fn find(
     files: Vec<Candidate>,
     budget: u64,
     cancel: &AtomicBool,
-    mut on_read: impl FnMut(u64),
+    on_read: impl FnMut(u64),
 ) -> io::Result<Duplicates> {
+    let (sets, unchecked) = find_sets(files, budget, cancel, on_read)?;
+    let mut out = Duplicates {
+        unchecked,
+        ..Duplicates::default()
+    };
+    for set in sets {
+        let extra = set.len() as u64 - 1;
+        out.sets += 1;
+        out.extra_files += extra;
+        out.extra_bytes += set[0].size * extra;
+    }
+    Ok(out)
+}
+
+/// Groups of files with identical contents, and how many files the budget left out.
+pub(crate) fn find_sets(
+    files: Vec<Candidate>,
+    budget: u64,
+    cancel: &AtomicBool,
+    mut on_read: impl FnMut(u64),
+) -> io::Result<(Vec<Vec<Candidate>>, u64)> {
     let mut by_size: HashMap<u64, Vec<Candidate>> = HashMap::new();
     for f in files {
         by_size.entry(f.size).or_default().push(f);
@@ -45,13 +66,14 @@ pub(super) fn find(
     // Largest first, so the budget goes to the copies that waste the most.
     groups.sort_by_key(|(size, _)| std::cmp::Reverse(*size));
 
-    let mut out = Duplicates::default();
+    let mut sets = Vec::new();
+    let mut unchecked = 0;
     let mut read = 0;
     for (size, group) in groups {
         let mut by_head: HashMap<[u8; 32], Vec<Candidate>> = HashMap::new();
         for f in group {
             if read >= budget {
-                out.unchecked += 1;
+                unchecked += 1;
                 continue;
             }
             // A file that can't be read is not reported as a duplicate.
@@ -60,26 +82,22 @@ pub(super) fn find(
             }
         }
         for same_head in by_head.into_values().filter(|g| g.len() > 1) {
-            let mut copies: HashMap<[u8; 32], u64> = HashMap::new();
+            let mut copies: HashMap<[u8; 32], Vec<Candidate>> = HashMap::new();
             if size <= HEAD_BYTES {
-                copies.insert([0; 32], same_head.len() as u64);
+                sets.push(same_head);
             } else if read.saturating_add(size.saturating_mul(same_head.len() as u64)) > budget {
-                out.unchecked += same_head.len() as u64;
+                unchecked += same_head.len() as u64;
             } else {
                 for f in same_head {
                     if let Some(h) = hash(&f.path, u64::MAX, cancel, &mut read, &mut on_read)? {
-                        *copies.entry(h).or_default() += 1;
+                        copies.entry(h).or_default().push(f);
                     }
                 }
             }
-            for n in copies.into_values().filter(|n| *n > 1) {
-                out.sets += 1;
-                out.extra_files += n - 1;
-                out.extra_bytes += size * (n - 1);
-            }
+            sets.extend(copies.into_values().filter(|c| c.len() > 1));
         }
     }
-    Ok(out)
+    Ok((sets, unchecked))
 }
 
 fn hash(
