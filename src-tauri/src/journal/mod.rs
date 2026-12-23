@@ -47,7 +47,11 @@ impl Journal {
 
 pub fn inverse(step: &Step) -> Option<Step> {
     match step {
-        Step::CreateFolder { .. } => None,
+        // New files are taken back by `executor::discard`, not by another step.
+        Step::CreateFolder { .. }
+        | Step::SaveCopy { .. }
+        | Step::SavePdf { .. }
+        | Step::SaveText { .. } => None,
         Step::Move { from, to } => Some(Step::Move {
             from: to.clone(),
             to: from.clone(),

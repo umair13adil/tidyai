@@ -7,6 +7,7 @@
 use crate::{
     agent::{Plan, Step},
     content, naming,
+    pictures::plan as pictures,
     report::{Candidate, duplicates::MIN_BYTES, hard_link_id, is_online_only},
     scan::{self, FileInfo, Scan},
 };
@@ -37,6 +38,8 @@ pub enum Skill {
     InstallersAside,
     LargestFiles,
     OldestFiles,
+    /// Anything done on the Images screen. Planned in `pictures`, never suggested.
+    Pictures,
 }
 
 impl Skill {
@@ -67,6 +70,7 @@ impl Skill {
             Skill::InstallersAside => "Set installers aside",
             Skill::LargestFiles => "Largest files",
             Skill::OldestFiles => "Oldest files",
+            Skill::Pictures => "Images",
         }
     }
 
@@ -84,6 +88,7 @@ impl Skill {
             Skill::InstallersAside => "installers_aside",
             Skill::LargestFiles => "largest_files",
             Skill::OldestFiles => "oldest_files",
+            Skill::Pictures => "pictures",
         }
     }
 
@@ -96,9 +101,15 @@ impl Skill {
     }
 }
 
-/// Folders where TidyAI puts files for the user to check. Nothing in them is
-/// suggested again.
-const SET_ASIDE: [&str; 2] = [REVIEW_FOLDER, INSTALLERS_FOLDER];
+/// Folders where TidyAI puts files for the user to check, and its edited pictures.
+/// Nothing in them is suggested again.
+const SET_ASIDE: [&str; 5] = [
+    REVIEW_FOLDER,
+    INSTALLERS_FOLDER,
+    pictures::COPIES,
+    pictures::SIMILAR,
+    pictures::BLURRY,
+];
 
 /// Looks through a folder and all its subfolders.
 pub fn scan(dir: &Path, keep_going: impl FnMut(u64) -> bool) -> io::Result<Scan> {
@@ -814,7 +825,7 @@ pub fn build(scan: &Scan, skill: Skill) -> Built {
                 steps: planner.steps,
             };
         }
-        Skill::RenameByContent | Skill::FindDuplicates => {}
+        Skill::RenameByContent | Skill::FindDuplicates | Skill::Pictures => {}
         Skill::RenameScreenshots => {
             let mut planner = Planner::new(dir);
             let mut items = Vec::new();
@@ -1036,13 +1047,7 @@ pub fn without(steps: &[Step], excluded: &HashSet<usize>) -> Vec<Step> {
         .filter(|(i, _)| !excluded.contains(i))
         .map(|(_, s)| s)
         .collect();
-    let used: HashSet<&Path> = kept
-        .iter()
-        .filter_map(|s| match s {
-            Step::Move { to, .. } => to.parent(),
-            _ => None,
-        })
-        .collect();
+    let used: HashSet<&Path> = kept.iter().filter_map(|s| s.target_folder()).collect();
     kept.into_iter()
         .filter(|s| !matches!(s, Step::CreateFolder { path } if !used.contains(path.as_path())))
         .cloned()
@@ -1051,15 +1056,15 @@ pub fn without(steps: &[Step], excluded: &HashSet<usize>) -> Vec<Step> {
 
 /// Tracks names already taken on disk or earlier in the plan, so no step ever
 /// targets an existing file. Clashes get " (2)", " (3)" and so on.
-struct Planner {
+pub(crate) struct Planner {
     taken: HashSet<PathBuf>,
     created: HashSet<PathBuf>,
-    steps: Vec<Step>,
-    new_folders: u64,
+    pub(crate) steps: Vec<Step>,
+    pub(crate) new_folders: u64,
 }
 
 impl Planner {
-    fn new(_dir: &Path) -> Self {
+    pub(crate) fn new(_dir: &Path) -> Self {
         Self {
             taken: HashSet::new(),
             created: HashSet::new(),
@@ -1068,7 +1073,7 @@ impl Planner {
         }
     }
 
-    fn ensure_folder(&mut self, path: &Path) {
+    pub(crate) fn ensure_folder(&mut self, path: &Path) {
         if self.created.insert(path.to_path_buf()) && !path.exists() {
             self.new_folders += 1;
             self.steps.push(Step::CreateFolder {
@@ -1077,7 +1082,7 @@ impl Planner {
         }
     }
 
-    fn free_name(&mut self, dir: &Path, name: &str) -> PathBuf {
+    pub(crate) fn free_name(&mut self, dir: &Path, name: &str) -> PathBuf {
         let p = Path::new(name);
         let stem = p
             .file_stem()
@@ -1097,7 +1102,7 @@ impl Planner {
         candidate
     }
 
-    fn moves(&self) -> u64 {
+    pub(crate) fn moves(&self) -> u64 {
         self.steps
             .iter()
             .filter(|s| !matches!(s, Step::CreateFolder { .. }))

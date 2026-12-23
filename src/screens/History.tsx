@@ -25,6 +25,7 @@ function formatTime(secs: number): string {
 function summary(run: HistoryRun): string {
   if (run.status === "read_only") return "Looked only, nothing changed";
   if (run.status === "running") return "Didn’t finish. Undo puts back what moved.";
+  if (run.kind === "pictures") return `${countOf(run.moved, "change")}${run.skipped > 0 ? ` · ${run.skipped} skipped` : ""}`;
   const verb = run.kind.startsWith("rename") ? "renamed" : "moved";
   const parts = [`${countOf(run.moved, "file")} ${verb}`];
   if (run.newFolders > 0) parts.push(`${countOf(run.newFolders, "new folder")}`);
@@ -139,7 +140,7 @@ function RunRow({ run, today, expanded, onToggle, onUndo, undoing }: RowProps) {
     <article className="run">
       <div className="row" style={{ gap: 14 }}>
         <span className="tile-icon" style={{ width: 38, height: 38 }}>
-          <Icon name={suggestionIcons[run.kind] ?? "file"} />
+          <Icon name={run.kind === "pictures" ? "image" : (suggestionIcons[run.kind] ?? "file")} />
         </span>
         <div className="spacer" style={{ minWidth: 0 }}>
           <button type="button" className="run-title" aria-expanded={expanded} onClick={onToggle}>

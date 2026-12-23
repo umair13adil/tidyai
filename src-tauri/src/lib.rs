@@ -15,6 +15,7 @@ pub mod llm;
 pub mod memory;
 pub mod models;
 pub mod naming;
+pub mod pictures;
 pub mod policy;
 pub mod report;
 pub mod scan;
@@ -113,6 +114,7 @@ pub fn run() {
             };
             tauri_app.manage(app::AppState::new(paths));
             tauri_app.manage(report::commands::ReportState::default());
+            tauri_app.manage(pictures::PictureState::default());
             let args: Vec<String> = std::env::args_os()
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect();
@@ -170,6 +172,19 @@ pub fn run() {
             report::commands::report_save,
             report::commands::report_reveal,
             app::open_notices,
+            ai::vision_status,
+            ai::start_vision_download,
+            ai::pause_vision_download,
+            ai::remove_vision,
+            pictures::pictures_list,
+            pictures::pictures_thumb,
+            pictures::pictures_details,
+            pictures::pictures_ask_one,
+            pictures::pictures_find,
+            pictures::pictures_understand,
+            pictures::pictures_preview,
+            pictures::pictures_seen,
+            pictures::pictures_forget,
         ])
         .build(tauri::generate_context!())
         .expect("error while building TidyAI")

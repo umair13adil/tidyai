@@ -61,6 +61,13 @@ const paths = {
       <path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
     </>
   ),
+  image: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="m4 18 5-5 3.5 3.5L16 13l5 5" />
+    </>
+  ),
   "chev-down": <path d="m6 9 6 6 6-6" />,
   "chev-right": <path d="m9 6 6 6-6 6" />,
   file: (

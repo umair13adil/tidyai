@@ -50,6 +50,19 @@ pub const SMALL: CatalogModel = CatalogModel {
     sha256: "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
 };
 
+/// Lets [`SMALL`] see pictures. Only downloaded for the Images screen.
+pub const EYES: CatalogModel = CatalogModel {
+    id: "qwen3.5-2b-vision",
+    name: "Qwen3.5 2B vision",
+    quant: "F16",
+    summary: "Lets Qwen3.5 2B look at pictures.",
+    min_memory_gb: 8,
+    file: "Qwen3.5-2B-mmproj-F16.gguf",
+    url: "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/mmproj-F16.gguf",
+    bytes: 668_227_264,
+    sha256: "7035e9cb8d7c6a9681d07eef9a364783e86ea4cd73faab2eabb4f43a101830c7",
+};
+
 pub const STANDARD: CatalogModel = CatalogModel {
     id: "qwen3-4b",
     name: "Qwen3 4B",

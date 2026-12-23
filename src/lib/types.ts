@@ -223,7 +223,7 @@ export interface TraceEntry {
 export type StepState = "pending" | "done" | "skipped" | "undone";
 
 export interface HistoryStep {
-  op: "create folder" | "move" | "rename";
+  op: "create folder" | "move" | "rename" | "save copy" | "save PDF" | "save text";
   detail: string;
   state: StepState;
   error?: string;
@@ -233,7 +233,7 @@ export interface HistoryStep {
 export interface HistoryRun {
   id: string;
   title: string;
-  kind: SuggestionId;
+  kind: SuggestionId | "pictures";
   folder: string;
   folderName: string;
   /** Unix seconds. */

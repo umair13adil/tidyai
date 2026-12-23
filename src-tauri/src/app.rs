@@ -65,15 +65,18 @@ pub struct AppState {
     /// The folder TidyAI was opened with, until the window asks for it.
     opened: Mutex<Option<PathBuf>>,
     /// Set to stop the run in progress after its current step.
-    stop_run: Arc<AtomicBool>,
+    pub(crate) stop_run: Arc<AtomicBool>,
     /// Counts the folders opened, so an older scan for the window can stop.
     opened_count: Arc<AtomicU64>,
-    advice: Advice,
+    pub(crate) advice: Advice,
+    /// Questions about pictures in progress. They need the model for pictures, and
+    /// recommendations would swap it out.
+    pub(crate) seeing: AtomicU64,
 }
 
 /// The model's latest recommendations, and a way to interrupt it.
 #[derive(Default)]
-struct Advice {
+pub(crate) struct Advice {
     /// What the model was told and what it said, so an unchanged folder is not
     /// asked about twice.
     last: Mutex<Option<(String, llm::Advice)>>,
@@ -84,7 +87,7 @@ struct Advice {
 impl Advice {
     /// Something the user asked for comes before recommendations, and the model
     /// answers one question at a time.
-    fn interrupt(&self) -> u64 {
+    pub(crate) fn interrupt(&self) -> u64 {
         let count = self.interruptions.fetch_add(1, Ordering::SeqCst) + 1;
         self.interrupted.notify_waiters();
         count
@@ -114,6 +117,7 @@ impl AppState {
             stop_run: Arc::default(),
             opened_count: Arc::default(),
             advice: Advice::default(),
+            seeing: AtomicU64::new(0),
             paths,
         }
     }
@@ -122,7 +126,7 @@ impl AppState {
         s.save(&self.paths.settings).map_err(err)
     }
 
-    fn policy(&self) -> Policy {
+    pub(crate) fn policy(&self) -> Policy {
         let mut folders = self.settings.lock().unwrap().folders.clone();
         folders.retain(|f| !policy::is_system_folder(f, &self.paths.home));
         Policy::new(folders)
@@ -134,7 +138,7 @@ impl AppState {
     }
 
     /// Only folders the user added in TidyAI may be read or changed.
-    fn allowed_folder(&self, path: &str) -> CmdResult<PathBuf> {
+    pub(crate) fn allowed_folder(&self, path: &str) -> CmdResult<PathBuf> {
         let p = PathBuf::from(path);
         self.refuse_system_folder(&p)?;
         if self.settings.lock().unwrap().folders.contains(&p) {
@@ -159,6 +163,10 @@ impl AppState {
     /// Notes a finished task, so the app can offer it again. Never an error: the
     /// task itself worked.
     fn remember(&self, p: &Pending) {
+        // The Home screen can't repeat what was done on the Images screen.
+        if p.built.skill == Skill::Pictures {
+            return;
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
@@ -170,6 +178,7 @@ impl AppState {
 
 pub fn on_exit(app: &AppHandle) {
     app.state::<AppState>().ai.stop();
+    crate::pictures::worker::stop();
 }
 
 // ------------------------------------------------------------------ folders ---
@@ -367,7 +376,7 @@ pub async fn recommend(
     let list = suggest(&state, &scan);
     let choices = advice::choices(&scan, &list);
     // With one choice there is nothing to decide.
-    if choices.len() < 2 {
+    if choices.len() < 2 || state.seeing.load(Ordering::SeqCst) > 0 {
         return Ok(advice::Recommendations {
             overview: None,
             suggestions: list,
@@ -482,7 +491,7 @@ pub struct PlanPreview {
     built: Built,
 }
 
-fn store_plan(
+pub(crate) fn store_plan(
     state: &AppState,
     folder: PathBuf,
     built: Built,
@@ -635,7 +644,7 @@ struct WorkProgress {
     percent: Option<usize>,
 }
 
-fn show_work(app: &AppHandle, title: String, detail: String, percent: Option<usize>) {
+pub(crate) fn show_work(app: &AppHandle, title: String, detail: String, percent: Option<usize>) {
     let progress = WorkProgress {
         title,
         detail,
@@ -863,6 +872,7 @@ fn run_title(b: &Built) -> String {
         ),
         Skill::LargestFiles => format!("Found the largest files in {}", b.folder_name),
         Skill::OldestFiles => format!("Found the oldest files in {}", b.folder_name),
+        Skill::Pictures => b.title.clone(),
     }
 }
 
