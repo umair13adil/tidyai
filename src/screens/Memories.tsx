@@ -237,7 +237,7 @@ function Editor({ folder, moment, onBack, onHistory }: { folder: string; moment:
           {moment.photos.length > 1 && (
             <fieldset className="memory-photos" disabled={busy}>
               <legend>
-                Photos <span className="small">{countOf(moment.photos.length - left.size, "photo")} of {moment.photos.length}</span>
+                Photos <span className="small">{moment.photos.length - left.size} of {moment.photos.length}</span>
               </legend>
               {moment.photos.map((p) => (
                 <button key={p.path} type="button" className="memory-photo" aria-pressed={!left.has(p.path)} aria-label={p.name} title={p.name} onClick={() => toggle(p.path)}>

@@ -50,8 +50,12 @@ for (const name of [...Object.keys(npm), "scheduler"]) {
   let dir = join(root, "node_modules", name);
   if (!existsSync(dir)) dir = join(root, "node_modules", ".pnpm", "node_modules", name);
   const p = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  add(`${name} ${p.version}`, p.license, dir);
+  // The MPL asks to say where the source code is.
+  const source = p.license.startsWith("MPL") ? `, source code: ${p.repository.url.replace(/^git\+|\.git$/g, "")}` : "";
+  add(`${name} ${p.version}`, p.license + source, dir);
 }
+
+add("YuNet face detection model", "MIT", join(root, "src-tauri", "faces"));
 
 const engine = join(root, "src-tauri", "engine");
 if (!existsSync(engine)) throw new Error("Run scripts/fetch-llama-server first");

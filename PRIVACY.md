@@ -11,6 +11,7 @@ TidyAI looks inside folders you choose. It reads file names, sizes, dates and ty
 - **Renaming documents by content.** It reads the text at the start of PDFs and scans. The text is not kept, but the new names are based on it.
 - **Finding identical copies.** It compares the contents of files, for duplicates and folder reports. The contents are not kept.
 - **Working with pictures.** In Images, it opens the pictures in the folder you choose to show them, find blurry or similar ones and make the edited copies you ask for. It also reads the details saved in a photo, such as the date, the camera and whether there is a location. When you use an AI tool there, the AI model on your computer looks at the pictures and describes what they show, including any text in them. It does not recognize who people are.
+- **Offering memories.** When you open a folder in Images, TidyAI checks some of the photos for faces, to know whether to offer collages and videos. When you ask it to find moments, it checks all of them, with their dates. This happens on your computer, with a small model that comes with the app. It finds where a face is in a photo, so that a collage doesn't cut it off. It does not recognize whose face it is, compare faces or group photos by person. You can turn this off in Images.
 
 To find AI models you already have, it looks in the model folders of other AI apps, such as Ollama and LM Studio. If there is no model there, or when you ask it to search, it also looks through the folder and file names in your user folder and on your PC's built-in drives. It opens only the AI model files it finds, and keeps no list of the rest. All of this happens on your computer.
 
@@ -26,12 +27,15 @@ These stay on your computer, in TidyAI's own data folders:
 - the tasks you repeat and your latest requests, which you can clear or turn off in Settings
 - the AI models you downloaded
 - a short description of each picture the AI model has looked at, with a suggested name, a group and a few search words, so it doesn't have to look again. The picture itself, its name and its folder are not stored with it. You can remove these descriptions in Images
+- for photos checked for faces: where the faces are, the size and sharpness of the photo, and a small code to find near copies. No picture of a face and nothing that identifies a person is stored. The same button in Images removes this
 - a history of requests and changes, including file names and folder paths, so you can undo them. If you save descriptions or text from pictures to a file, the history includes that text
 - technical logs of the AI model
 
 You can clear history, or choose how long it is kept, in Settings. If you installed TidyAI from the Microsoft Store, uninstalling it removes its app data. Your own files are never removed.
 
 Edited pictures are saved as new files in a “TidyAI copies” folder inside the folder you chose, and the originals stay as they are. An edited copy can still hold the photo's hidden details, such as its location, unless you use “Remove private details”.
+
+Collages and videos you make in Memories are saved there too, without the hidden details of the photos. They show the title and dates you leave turned on. Music you add is read only to put it in the video. TidyAI doesn't send them to anyone. If you press Share, your system passes the file to the app you choose.
 
 ## Folder reports
 
