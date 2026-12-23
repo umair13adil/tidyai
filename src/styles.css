@@ -1,4 +1,4 @@
-/* Tidy UI. Tokens match the screen designs (teal brand, Inter or system UI). */
+/* TidyAI UI. Tokens match the screen designs (teal brand, Inter or system UI). */
 
 :root {
   --text: #0f1f1d;
@@ -973,7 +973,58 @@ a:hover {
   gap: 10px;
 }
 
-/* ---------- found models ---------- */
+/* ---------- models ---------- */
+
+.model-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.model-row[data-in-use] {
+  border-color: var(--teal);
+}
+
+.model-actions {
+  gap: 8px;
+  flex: none;
+}
+
+ul.model-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dot.asleep {
+  background: var(--border-strong);
+}
+
+.pill.habit {
+  align-self: flex-start;
+}
+
+.chip {
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 5px 12px;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chip:hover:not(:disabled) {
+  border-color: var(--teal);
+}
 
 .model-list {
   display: flex;
@@ -1127,4 +1178,33 @@ a:hover {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* ---------- small windows, such as a 1366 x 768 laptop at 150% ---------- */
+
+@media (max-width: 900px), (max-height: 620px) {
+  .main {
+    padding: 20px 24px;
+    gap: 16px;
+  }
+
+  .sidebar {
+    width: 196px;
+    padding: 14px 10px;
+    overflow-y: auto;
+  }
+
+  .welcome {
+    gap: 14px;
+  }
+
+  .welcome h1 {
+    font-size: 26px;
+    line-height: 32px;
+  }
+
+  .welcome > svg {
+    width: 52px;
+    height: 52px;
+  }
 }

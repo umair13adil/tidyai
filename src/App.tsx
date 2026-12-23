@@ -23,7 +23,7 @@ export default function App() {
   const refreshFolders = useCallback(async () => {
     const info = await tidy.launchInfo();
     setFolders(info.folders);
-    setFolder((current) => (current && info.folders.some((f) => f.path === current) ? current : (info.folders[0]?.path ?? null)));
+    setFolder((current) => (current && info.folders.some((f) => f.path === current) ? current : (info.folders.find((f) => f.path === info.lastFolder)?.path ?? info.folders[0]?.path ?? null)));
     return info;
   }, []);
 

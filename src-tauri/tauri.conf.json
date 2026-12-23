@@ -15,8 +15,9 @@
         "title": "TidyAI",
         "width": 1120,
         "height": 780,
-        "minWidth": 900,
-        "minHeight": 640
+        "minWidth": 680,
+        "minHeight": 460,
+        "preventOverflow": true
       }
     ],
     "security": {

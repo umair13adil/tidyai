@@ -5,7 +5,53 @@ export interface Hardware {
   /** Short machine label, e.g. "this PC" or "your Mac". */
   machine: string;
   memoryGb: number;
-  gpu: string | null;
+  cpu: string;
+  cores: number;
+  /** The graphics card the AI engine can use. */
+  gpu: { name: string; memoryGb: number; dedicated: boolean } | null;
+  /** Free space on the drive that holds the models. */
+  freeBytes: number | null;
+}
+
+export interface ModelDownload {
+  id: string;
+  downloadedBytes: number;
+  totalBytes: number;
+  secondsLeft: number | null;
+  paused: boolean;
+  error: string | null;
+}
+
+/** A model TidyAI offers for download. */
+export interface LibraryModel {
+  id: string;
+  name: string;
+  quant: string;
+  sizeBytes: number;
+  summary: string;
+  /** Where it is, once downloaded. */
+  path: string | null;
+  inUse: boolean;
+  recommended: boolean;
+  /** Why it may not run well on this computer. */
+  warning: string | null;
+  partialBytes: number;
+}
+
+export interface ModelLibrary {
+  hardware: Hardware;
+  recommendation: { id: string; reason: string };
+  models: LibraryModel[];
+  download: ModelDownload | null;
+  usedBytes: number;
+  useGpu: boolean;
+}
+
+/** What TidyAI learned about how the user works. */
+export interface Memory {
+  on: boolean;
+  tasks: { label: string; folderName: string; count: number }[];
+  requests: number;
 }
 
 export type ModelTier = "standard" | "basic";
@@ -15,7 +61,8 @@ export interface ModelInfo {
   quant: string;
   sizeBytes: number;
   contextTokens: number;
-  backend: string;
+  /** What runs the model now. Null while it isn't in memory. */
+  backend: "graphics card" | "processor" | null;
   tier: ModelTier;
   /** The model file in use. Null until one is chosen or downloaded. */
   path: string | null;
@@ -42,10 +89,12 @@ export type ModelStatus =
       secondsLeft: number | null;
       paused: boolean;
     }
+  /** Chosen but not in memory. The next request loads it. */
+  | { state: "asleep" }
   | { state: "warming_up" }
   | { state: "ready" }
   | { state: "failed"; message: string }
-  | { state: "low_disk"; neededBytes: number; freeBytes: number; smallerModelBytes: number };
+  | { state: "low_disk"; neededBytes: number; freeBytes: number; smallerModel: string | null; smallerModelBytes: number };
 
 export interface SuggestedFolder {
   id: string;
@@ -77,6 +126,8 @@ export interface Suggestion {
   title: string;
   detail: string;
   readOnly: boolean;
+  /** The user does this often in this folder. */
+  habit: boolean;
 }
 
 export interface PlanGroup {
@@ -101,6 +152,8 @@ export interface PlanPreview {
   title: string;
   /** Came from a typed request, so the AI model chose the task. */
   fromAi: boolean;
+  /** The user's last choice for new names that are taken. */
+  skipClashes: boolean;
   /** Short name of the task, for the breadcrumb. */
   label: string;
   folderName: string;
@@ -186,4 +239,5 @@ export interface Settings {
 export interface LaunchInfo {
   firstRun: boolean;
   folders: AllowedFolder[];
+  lastFolder: string | null;
 }

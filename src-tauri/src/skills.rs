@@ -311,10 +311,13 @@ pub struct Suggestion {
     pub title: String,
     pub detail: String,
     pub read_only: bool,
+    /// The user does this often in this folder.
+    pub habit: bool,
 }
 
-/// Up to three suggestions that would actually do something in this folder.
-pub fn suggestions(dir: &Path) -> io::Result<Vec<Suggestion>> {
+/// Up to three suggestions that would actually do something in this folder. The
+/// user's `habits` come first.
+pub fn suggestions(dir: &Path, habits: &[Skill]) -> io::Result<Vec<Suggestion>> {
     let files = list_files(dir)?;
     let mut out = Vec::new();
     let sort = build(dir, Skill::SortByType, &files);
@@ -328,6 +331,7 @@ pub fn suggestions(dir: &Path) -> io::Result<Vec<Suggestion>> {
                 sort.groups.len()
             ),
             read_only: false,
+            habit: false,
         });
     }
     let shots = files.iter().filter(|f| is_screenshot(&f.name)).count() as u64;
@@ -337,6 +341,7 @@ pub fn suggestions(dir: &Path) -> io::Result<Vec<Suggestion>> {
             title: "Rename screenshots by date".into(),
             detail: format!("{} screenshots", thousands(shots)),
             read_only: false,
+            habit: false,
         });
     }
     let years: HashSet<i32> = files.iter().map(|f| local(f.modified).year()).collect();
@@ -347,6 +352,7 @@ pub fn suggestions(dir: &Path) -> io::Result<Vec<Suggestion>> {
             title: "Group by month".into(),
             detail: format!("Folders for {lo} to {hi}"),
             read_only: false,
+            habit: false,
         });
     }
     if !files.is_empty() {
@@ -361,8 +367,27 @@ pub fn suggestions(dir: &Path) -> io::Result<Vec<Suggestion>> {
                 human_bytes(sizes[..n].iter().sum())
             ),
             read_only: true,
+            habit: false,
         });
     }
+    if habits.contains(&Skill::OldestFiles) && !files.is_empty() {
+        out.push(Suggestion {
+            id: Skill::OldestFiles,
+            title: "Show the oldest files".into(),
+            detail: "Read only".into(),
+            read_only: true,
+            habit: false,
+        });
+    }
+    for s in &mut out {
+        s.habit = habits.contains(&s.id);
+    }
+    out.sort_by_key(|s| {
+        habits
+            .iter()
+            .position(|h| *h == s.id)
+            .unwrap_or(habits.len())
+    });
     out.truncate(3);
     Ok(out)
 }

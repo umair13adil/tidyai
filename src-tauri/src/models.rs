@@ -16,43 +16,68 @@ use std::{
 /// A model TidyAI knows how to download.
 #[derive(Debug, Clone, Copy)]
 pub struct CatalogModel {
+    pub id: &'static str,
     pub name: &'static str,
     pub quant: &'static str,
+    /// One line for people choosing between models.
+    pub summary: &'static str,
+    /// Memory the computer should have, so other apps keep working.
+    pub min_memory_gb: u64,
     pub file: &'static str,
     pub url: &'static str,
     pub bytes: u64,
     /// Pinned, so TidyAI refuses a file that was changed after this release.
     pub sha256: &'static str,
-    pub basic: bool,
 }
 
+impl CatalogModel {
+    /// Free disk space to ask for: the file plus some room for everything else.
+    pub fn space_needed(&self) -> u64 {
+        self.bytes + 1_000_000_000
+    }
+}
+
+pub const SMALL: CatalogModel = CatalogModel {
+    id: "qwen3.5-2b",
+    name: "Qwen3.5 2B",
+    quant: "Q4_K_M",
+    summary: "Fastest. Best for older or smaller computers.",
+    min_memory_gb: 4,
+    file: "Qwen3.5-2B-Q4_K_M.gguf",
+    url: "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf",
+    bytes: 1_280_835_840,
+    sha256: "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+};
+
 pub const STANDARD: CatalogModel = CatalogModel {
+    id: "qwen3-4b",
     name: "Qwen3 4B",
     quant: "Q4_K_M",
+    summary: "Good balance of speed and accuracy.",
+    min_memory_gb: 8,
     file: "Qwen3-4B-Q4_K_M.gguf",
     url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af0bd68f40445458f3869b/Qwen3-4B-Q4_K_M.gguf",
     bytes: 2_497_280_256,
     sha256: "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
-    basic: false,
 };
 
-pub const SMALL: CatalogModel = CatalogModel {
-    name: "Qwen3 1.7B",
+pub const LARGE: CatalogModel = CatalogModel {
+    id: "qwen3-8b",
+    name: "Qwen3 8B",
     quant: "Q4_K_M",
-    file: "Qwen3-1.7B-Q4_K_M.gguf",
-    url: "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/d7f544eead698dbd1f15126ef60b45a1e1933222/Qwen3-1.7B-Q4_K_M.gguf",
-    bytes: 1_107_409_472,
-    sha256: "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897",
-    basic: true,
+    summary: "Most capable. Needs a strong graphics card to be quick.",
+    min_memory_gb: 16,
+    file: "Qwen3-8B-Q4_K_M.gguf",
+    url: "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/7c41481f57cb95916b40956ab2f0b139b296d974/Qwen3-8B-Q4_K_M.gguf",
+    bytes: 5_027_783_488,
+    sha256: "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
 };
 
-/// The model to recommend for a machine with this much memory.
-pub fn recommended(memory_bytes: u64) -> CatalogModel {
-    if memory_bytes >= 7_500_000_000 {
-        STANDARD
-    } else {
-        SMALL
-    }
+/// Every model on offer, smallest first.
+pub const CATALOG: [CatalogModel; 3] = [SMALL, STANDARD, LARGE];
+
+pub fn by_id(id: &str) -> Option<CatalogModel> {
+    CATALOG.into_iter().find(|m| m.id == id)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -110,9 +135,8 @@ pub fn search_locations(
 pub fn detect(
     locations: &[(String, PathBuf, usize)],
     ollama_dir: &Path,
-    memory_bytes: u64,
+    rec: &CatalogModel,
 ) -> Vec<FoundModel> {
-    let rec = recommended(memory_bytes);
     let mut seen = HashSet::new();
     let mut found = Vec::new();
 
@@ -125,12 +149,12 @@ pub fn detect(
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_string();
-            push_found(&mut found, &mut seen, path, &name, label, &rec);
+            push_found(&mut found, &mut seen, path, &name, label, rec);
         }
     }
 
     for (tag, blob) in ollama_models(ollama_dir) {
-        push_found(&mut found, &mut seen, blob, &tag, "Ollama", &rec);
+        push_found(&mut found, &mut seen, blob, &tag, "Ollama", rec);
     }
 
     // Recommended first, then larger (usually better) models.
@@ -201,7 +225,7 @@ fn walk_gguf(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 }
 
 /// Every file TidyAI can run starts with the four bytes "GGUF".
-fn is_gguf(path: &Path) -> bool {
+pub fn is_gguf(path: &Path) -> bool {
     let mut magic = [0u8; 4];
     fs::File::open(path)
         .and_then(|mut f| f.read_exact(&mut magic))
@@ -306,6 +330,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn catalog_is_complete() {
+        for m in CATALOG {
+            assert!(m.url.ends_with(m.file) && m.url.contains("/resolve/"));
+            assert_eq!(m.sha256.len(), 64);
+            // The file name has to lead back to the name shown in the app.
+            assert_eq!(describe(m.file).0, m.name);
+        }
+        assert!(CATALOG.is_sorted_by_key(|m| m.bytes));
+    }
+
+    #[test]
     fn describes_llama_cpp_cache_names() {
         assert_eq!(
             describe("Qwen_Qwen3-4B-GGUF_Qwen3-4B-Q4_K_M.gguf"),
@@ -343,7 +378,7 @@ mod tests {
         fs::write(ollama.join("blobs").join("sha256-abc"), b"GGUF1234").unwrap();
 
         let locations = vec![("llama.cpp cache".to_string(), cache.clone(), 2)];
-        let found = detect(&locations, &ollama, 16_000_000_000);
+        let found = detect(&locations, &ollama, &STANDARD);
         fs::remove_dir_all(&root).unwrap();
 
         assert_eq!(found.len(), 2, "{found:?}");
@@ -368,7 +403,7 @@ mod tests {
             .unwrap();
 
         let locations = vec![("Hugging Face cache".to_string(), root.join("hub"), 5)];
-        let found = detect(&locations, &root.join("no-ollama"), 16_000_000_000);
+        let found = detect(&locations, &root.join("no-ollama"), &STANDARD);
         fs::remove_dir_all(&root).unwrap();
 
         assert_eq!(found.len(), 1, "{found:?}");

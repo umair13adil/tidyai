@@ -152,7 +152,7 @@ export function Snapshot({ folder, onPreview, onChangeFolder }: Props) {
         </div>
       </section>
 
-      <RequestBox folderName={snap.name} onSubmit={async (text) => onPreview(await tidy.previewRequest(folder, text))} />
+      <RequestBox folder={folder} folderName={snap.name} onSubmit={async (text) => onPreview(await tidy.previewRequest(folder, text))} />
     </main>
   );
 }
