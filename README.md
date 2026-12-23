@@ -57,9 +57,11 @@ TidyAI only works in the folders you give it. Start with one and add more later 
 
 ### 3. See what is in it, and get suggestions
 
-TidyAI scans the folder without the AI model and suggests what it can do. You can click a suggestion or type a request in Ask TidyAI.
+TidyAI looks through the folder and all its subfolders and lists the actions that fit the types of files it finds: photos by month, documents renamed by content, installers and duplicates set aside, and so on. That works at once, without the AI model. The model on your computer then reads the counts and some file and folder names, picks the one to three actions that help most and says why. You can click any action or type a request in Ask TidyAI.
 
-<p align="center"><img src="docs/screenshots/folder-snapshot.png" alt="Folder snapshot: 25 files, 1.5 GB, a breakdown by type and three suggestions" width="820"></p>
+Apps, code projects and saved web pages inside the folder are counted but never taken apart. Files in subfolders you named yourself stay there unless you choose an action that says otherwise.
+
+<p align="center"><img src="docs/screenshots/folder-snapshot.png" alt="Folder snapshot: 382 files in 8 subfolders, a breakdown by type and the next steps the AI model recommends, each with a reason" width="820"></p>
 
 ### 4. Preview every change before anything happens
 
@@ -105,7 +107,7 @@ request ─▶ local model ─▶ plan (JSON) ─▶ policy check ─▶ preview
                                                                                       └─▶ undo
 ```
 
-- **The model picks, Rust plans.** The model's reply is held to a JSON schema that can only name one of TidyAI's built-in actions (sort by type, group by month, rename screenshots, rename documents by content, find duplicates, largest or oldest files). Rust code then builds the plan, which can only use three operations: `create_folder`, `move` and `rename`. There is no delete and no shell.
+- **The model picks, Rust plans.** The model's reply is held to a JSON schema that can only name one of TidyAI's built-in actions (sort by type, group by month, photos by month, rename screenshots, rename documents by content, find duplicates, set installers aside, largest or oldest files). Rust code then builds the plan, which can only use three operations: `create_folder`, `move` and `rename`. There is no delete and no shell.
 - **One policy gate.** Every step is checked against the folders you allowed, with symlinks resolved, and again just before it runs.
 - **Human approval.** Nothing runs until you've seen the full list of changes.
 - **Journal first.** Each operation is written to disk before it runs, so a run can be undone, even after a crash.
@@ -128,8 +130,8 @@ A plan looks like this:
 | Part | Today | Still to do |
 |---|---|---|
 | Model setup | ✅ Finds existing GGUF models (from other AI apps or anywhere on the drives), resumable download with SHA-256 check, picks a smaller model under 8 GB, checks memory and graphics card, keeps several models | |
-| Local model (`llm`) | ✅ Starts llama-server, routes typed requests with schema-constrained output | Multi-step requests |
-| Skills (`skills`) | ✅ Sort by type, group by month, rename screenshots, rename documents by content, move duplicates aside, largest and oldest files | Bulk rename by pattern |
+| Local model (`llm`, `advice`) | ✅ Starts llama-server, recommends what a folder needs, routes typed requests, all with schema-constrained output | Multi-step requests |
+| Skills (`skills`) | ✅ Work on all subfolders. Sort by type, group by month, photos by month, set installers aside, rename screenshots, rename documents by content, move duplicates aside, largest and oldest files | Bulk rename by pattern |
 | Safety rules (`policy`) | ✅ Allowed folders with symlinks resolved, system folders and `..` blocked, name checks, step limit, checked at preview and again at apply | |
 | Execution (`executor`) | ✅ Create, move and rename without overwriting | Moves across drives |
 | History and undo (`history`, `journal`) | ✅ Saved to disk per run with the request, model choice, plan and each step; undo from History, also after a crash or after the folder was removed from TidyAI | Remove empty folders on undo |

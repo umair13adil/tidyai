@@ -180,6 +180,7 @@ pub async fn pictures_ask_one(
     path: String,
     question: Option<String>,
 ) -> CmdResult<String> {
+    let _seeing = Seeing::new(&state);
     let path = allowed_picture(&state, path)?;
     let max = match question {
         Some(_) => vision::LOOK_PIXELS,
@@ -223,6 +224,23 @@ const STOPPED: &str = "Stopped. Nothing was changed.";
 
 fn stopped(app: &AppHandle) -> bool {
     app.state::<AppState>().stop_run.load(Ordering::Relaxed)
+}
+
+/// While it lives, the folder recommendations leave the AI model alone.
+struct Seeing<'a>(&'a AppState);
+
+impl<'a> Seeing<'a> {
+    fn new(state: &'a AppState) -> Self {
+        state.seeing.fetch_add(1, Ordering::SeqCst);
+        state.advice.interrupt();
+        Self(state)
+    }
+}
+
+impl Drop for Seeing<'_> {
+    fn drop(&mut self) {
+        self.0.seeing.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 fn start_work(app: &AppHandle) {
@@ -406,6 +424,7 @@ pub async fn pictures_find(
     scope: Scope,
     query: String,
 ) -> CmdResult<Found> {
+    let _seeing = Seeing::new(&state);
     let mut went = look_at(&app, chosen(&state, &scope).await?).await?;
     // Stopping the first part still searches what it has looked at.
     start_work(&app);
@@ -452,7 +471,12 @@ pub async fn pictures_find(
 
 /// Works out what a typed request asks for.
 #[tauri::command]
-pub async fn pictures_understand(app: AppHandle, request: String) -> CmdResult<Understood> {
+pub async fn pictures_understand(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: String,
+) -> CmdResult<Understood> {
+    let _seeing = Seeing::new(&state);
     ai::ask_seeing(&app, |server| {
         let request = &request;
         async move { vision::understand(&server, request).await }
@@ -479,6 +503,7 @@ pub async fn pictures_preview(
     action: Action,
     request: Option<String>,
 ) -> CmdResult<PicturePreview> {
+    let _seeing = Seeing::new(&state);
     let root = state.allowed_folder(&scope.folder)?;
     let pictures = chosen(&state, &scope).await?;
     let PicturePlan { built, sources } =
@@ -711,11 +736,7 @@ async fn make_plan(
                 };
                 n += rest.len();
                 for p in rest {
-                    draft.send_to(
-                        p,
-                        "Similar pictures to review",
-                        Some(format!("looks like {}", best.name)),
-                    );
+                    draft.send_to(p, plan::SIMILAR, Some(format!("looks like {}", best.name)));
                 }
             }
             notes.push("The largest picture of each set stays. The others go to one folder, where you can check them and delete them yourself.".into());
@@ -734,7 +755,7 @@ async fn make_plan(
                 .collect();
             blurry
                 .iter()
-                .for_each(|(p, _)| draft.send_to(p, "Blurry pictures to review", None));
+                .for_each(|(p, _)| draft.send_to(p, plan::BLURRY, None));
             notes.push("TidyAI measures how crisp the edges are. Soft or foggy pictures can look blurry to it, so check the list.".into());
             (
                 format!(

@@ -22,6 +22,8 @@ use std::{
 /// Everything TidyAI makes goes in here, so copies never mix with the originals.
 /// The list of pictures leaves it out.
 pub const COPIES: &str = "TidyAI copies";
+pub const SIMILAR: &str = "Similar pictures to review";
+pub const BLURRY: &str = "Blurry pictures to review";
 const MAX_PICTURES: usize = 20_000;
 
 #[derive(Debug, Clone, Serialize)]
@@ -54,41 +56,32 @@ pub fn is_picture(name: &str) -> bool {
 }
 
 pub fn list(root: &Path, subfolders: bool) -> io::Result<Listing> {
+    let scan = skills::scan(root, |_| true)?;
     let mut out = Listing {
         pictures: Vec::new(),
         online_only: 0,
-        cut_off: false,
+        cut_off: scan.cut_off,
     };
-    let mut folders = std::collections::VecDeque::from([root.to_path_buf()]);
-    while let Some(dir) = folders.pop_front() {
-        let files = match skills::list_files(&dir) {
-            Ok(f) => f,
-            Err(e) if dir == root => return Err(e),
-            Err(_) => continue,
-        };
-        let folder = dir.strip_prefix(root).unwrap_or(&dir).display().to_string();
-        for f in files.into_iter().filter(|f| is_picture(&f.name)) {
-            if f.path.symlink_metadata().is_ok_and(|m| is_online_only(&m)) {
-                out.online_only += 1;
-                continue;
-            }
-            if out.pictures.len() == MAX_PICTURES {
-                out.cut_off = true;
-                return Ok(out);
-            }
-            out.pictures.push(PictureFile {
-                path: f.path,
-                name: f.name,
-                folder: folder.clone(),
-                size_bytes: f.size,
-                modified: f.modified,
-            });
+    for f in scan.movable() {
+        if !is_picture(&f.name) || (f.depth > 0 && !subfolders) {
+            continue;
         }
-        if subfolders {
-            let mut below = skills::subfolders(&dir);
-            below.sort();
-            folders.extend(below.into_iter().filter(|d| *d != root.join(COPIES)));
+        if f.path.symlink_metadata().is_ok_and(|m| is_online_only(&m)) {
+            out.online_only += 1;
+            continue;
         }
+        if out.pictures.len() == MAX_PICTURES {
+            out.cut_off = true;
+            break;
+        }
+        let folder = f.path.parent().unwrap_or(root);
+        out.pictures.push(PictureFile {
+            path: f.path.clone(),
+            name: f.name.clone(),
+            folder: scan.relative(folder),
+            size_bytes: f.size,
+            modified: f.modified,
+        });
     }
     Ok(out)
 }

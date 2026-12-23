@@ -17,6 +17,7 @@
 ## v0.3: Clean up
 - [x] Duplicate finder (hash-based)
 - [x] Large and old file finder
+- [x] Look through subfolders, and recommend actions with the local model
 - [ ] Linux AppImage and .deb
 
 ## v0.4: Choice of model

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { downloadPercent, formatTimeLeft, tidy, useModelStatus } from "../lib/service";
+import { canAsk, downloadPercent, formatTimeLeft, tidy, useModelStatus } from "../lib/service";
 import type { Suggestion, SuggestionId } from "../lib/types";
 import { Icon, type IconName } from "./Icon";
 import { WorkProgress } from "./WorkProgress";
@@ -36,7 +36,11 @@ export function DownloadBar() {
 
 export const suggestionIcons: Record<SuggestionId, IconName> = {
   sort_by_type: "grid",
+  sort_all_by_type: "grid",
   group_by_month: "calendar",
+  group_all_by_month: "calendar",
+  photos_by_month: "calendar",
+  installers_aside: "disk",
   largest_files: "bars",
   oldest_files: "clock",
   rename_screenshots: "rename",
@@ -53,9 +57,30 @@ export function SuggestionCard({ suggestion, onPick, disabled }: { suggestion: S
       <span className="stack" style={{ gap: 2, minWidth: 0 }}>
         <span className="title">{suggestion.title}</span>
         {suggestion.habit && <span className="pill habit">You do this often</span>}
+        {suggestion.reason && <span className="reason">{suggestion.reason}</span>}
         <span className="small">{suggestion.detail}</span>
       </span>
     </button>
+  );
+}
+
+/** What to do first, and everything else that would do something here. */
+export function SuggestionLists({ suggestions, onPick, disabled }: { suggestions: Suggestion[]; onPick: (s: Suggestion) => void; disabled?: boolean }) {
+  const first = suggestions.filter((s) => s.recommended);
+  const rest = suggestions.filter((s) => !s.recommended);
+  const cards = (list: Suggestion[]) => list.map((s) => <SuggestionCard key={s.id} suggestion={s} onPick={() => onPick(s)} disabled={disabled} />);
+  return (
+    <>
+      <div className="stack" style={{ gap: 10 }}>
+        {cards(first)}
+      </div>
+      {rest.length > 0 && (
+        <>
+          <h3 className="h3">Other things you can do</h3>
+          <div className="grid-3">{cards(rest)}</div>
+        </>
+      )}
+    </>
   );
 }
 
@@ -71,8 +96,7 @@ interface RequestBoxProps {
 
 export function RequestBox({ folder, folderName, onSubmit }: RequestBoxProps) {
   const status = useModelStatus();
-  // An unloaded model starts on its own when a request comes in.
-  const ready = status.state === "ready" || status.state === "asleep" || status.state === "warming_up";
+  const ready = canAsk(status);
   const [recent, setRecent] = useState<string[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);

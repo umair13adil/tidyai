@@ -29,6 +29,7 @@ export function Preview({ plan, onCancel, onApplied, onRestyled }: Props) {
   const readOnly = plan.skill === "largest_files" || plan.skill === "oldest_files";
   const verb = plan.skill === "rename_screenshots" || plan.skill === "rename_by_content" ? "rename" : "move";
   const duplicates = plan.skill === "find_duplicates";
+  const aside = duplicates || plan.skill === "installers_aside";
   const recorded = useRef<string | null>(null);
 
   // A read-only result changes nothing, but it still goes to History so a
@@ -121,8 +122,8 @@ export function Preview({ plan, onCancel, onApplied, onRestyled }: Props) {
         ) : (
           <span>
             {verb === "rename" ? "Rename" : "Move"} <strong>{countOf(files, "file")}</strong>
-            {duplicates && " to one folder to review"}
-            {verb === "move" && !duplicates && (
+            {aside && " to one folder to review"}
+            {verb === "move" && !aside && (
               <>
                 {" "}
                 into <strong>{countOf(folders, "folder")}</strong>

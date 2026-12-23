@@ -2,7 +2,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import { WorkProgress } from "../components/WorkProgress";
-import { RequestBox, SuggestionCard } from "../components/ui";
+import { RequestBox, SuggestionLists } from "../components/ui";
 import { countOf, errorText, tidy, undoProblem } from "../lib/service";
 import type { PlanPreview, RunResult, Suggestion } from "../lib/types";
 
@@ -103,11 +103,7 @@ export function Done({ result, renamed, folder, onPreview, onHistory }: Props) {
           <h2 id="more-title" className="h2">
             More for {result.folderName}
           </h2>
-          <div className="grid-3">
-            {more.map((s) => (
-              <SuggestionCard key={s.id} suggestion={s} onPick={() => preview(s)} disabled={busy} />
-            ))}
-          </div>
+          <SuggestionLists suggestions={more} onPick={preview} disabled={busy} />
           {busy && <WorkProgress />}
         </section>
       )}

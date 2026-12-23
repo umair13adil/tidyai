@@ -659,6 +659,18 @@ a:hover {
   font-weight: 600;
 }
 
+.suggestion .reason {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.h3 {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
 .request-box {
   display: flex;
   align-items: center;

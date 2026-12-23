@@ -1,8 +1,8 @@
 //! Talks to the local llama-server (llama.cpp).
 //!
-//! The model never plans file operations itself. For a typed request it only
-//! picks which built-in skill fits, through a JSON schema that llama.cpp enforces
-//! while decoding, so the reply is always valid. The skill then builds the plan,
+//! The model never plans file operations itself. For a typed request, or to say
+//! what a folder needs, it only picks built-in skills, through a JSON schema that
+//! llama.cpp enforces while decoding, so the reply is always valid. The skill then builds the plan,
 //! the policy checks it, and the user previews it before anything runs.
 
 pub mod prompts;
@@ -32,12 +32,14 @@ struct RawRoute {
 }
 
 pub fn route_schema() -> serde_json::Value {
+    let mut skills: Vec<&str> = Skill::ALL.iter().map(|s| s.id()).collect();
+    skills.push("none");
     json!({
         "type": "object",
         "properties": {
             "skill": {
                 "type": "string",
-                "enum": ["sort_by_type", "group_by_month", "rename_screenshots", "rename_by_content", "find_duplicates", "largest_files", "oldest_files", "none"]
+                "enum": skills
             },
             "reply": { "type": "string", "maxLength": 200 }
         },
@@ -48,32 +50,79 @@ pub fn route_schema() -> serde_json::Value {
 pub fn parse_route(content: &str) -> Result<Route, String> {
     let raw: RawRoute = serde_json::from_str(content.trim())
         .map_err(|e| format!("the model's reply wasn't valid: {e}"))?;
-    let skill = match raw.skill.as_str() {
-        "sort_by_type" => Some(Skill::SortByType),
-        "group_by_month" => Some(Skill::GroupByMonth),
-        "rename_screenshots" => Some(Skill::RenameScreenshots),
-        "rename_by_content" => Some(Skill::RenameByContent),
-        "find_duplicates" => Some(Skill::FindDuplicates),
-        "largest_files" => Some(Skill::LargestFiles),
-        "oldest_files" => Some(Skill::OldestFiles),
-        _ => None,
-    };
     Ok(Route {
-        skill,
+        skill: Skill::from_id(&raw.skill),
         reply: raw.reply,
     })
 }
 
-/// Ask the model which skill fits `request`. `context` is a short description of
-/// the folder (counts by type and a few names), never file contents.
+/// Ask the model which skill fits `request`. `context` describes the folder (see
+/// [`crate::advice::describe`]), never file contents.
 pub async fn route(
     server: &server::Endpoint,
     request: &str,
     context: &str,
 ) -> Result<(Route, String), String> {
-    let user = format!("Folder: {context}\n\nRequest: {request}");
+    let user = format!("{context}\n\nRequest: {request}");
     let content = complete(server, prompts::ROUTER_PROMPT, &user, route_schema()).await?;
     Ok((parse_route(&content)?, content))
+}
+
+/// What the model says about a folder, before [`crate::advice::apply`] checks it.
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(default)]
+pub struct Advice {
+    pub overview: String,
+    pub actions: Vec<AdvisedAction>,
+}
+
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(default)]
+pub struct AdvisedAction {
+    pub action: String,
+    pub reason: String,
+}
+
+/// Only the skills in `choices` can be named.
+fn advice_schema(choices: &[Skill]) -> serde_json::Value {
+    let ids: Vec<&str> = choices.iter().map(|s| s.id()).collect();
+    json!({
+        "type": "object",
+        "properties": {
+            "overview": { "type": "string", "maxLength": 240 },
+            "actions": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": ids.len().min(3),
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "action": { "type": "string", "enum": ids },
+                        "reason": { "type": "string", "maxLength": 180 }
+                    },
+                    "required": ["action", "reason"]
+                }
+            }
+        },
+        "required": ["overview", "actions"]
+    })
+}
+
+/// Ask the model what a folder needs most. `facts` comes from
+/// [`crate::advice::describe`].
+pub async fn advise(
+    server: &server::Endpoint,
+    facts: &str,
+    choices: &[Skill],
+) -> Result<Advice, String> {
+    let content = complete(
+        server,
+        prompts::ADVISOR_PROMPT,
+        facts,
+        advice_schema(choices),
+    )
+    .await?;
+    serde_json::from_str(content.trim()).map_err(|e| format!("the model's reply wasn't valid: {e}"))
 }
 
 pub fn form_schema() -> serde_json::Value {
@@ -124,7 +173,7 @@ async fn complete(
     user: &str,
     schema: serde_json::Value,
 ) -> Result<String, String> {
-    send(server, system, json!(user), Some(schema), 200).await
+    send(server, system, json!(user), Some(schema), 400).await
 }
 
 async fn send(
