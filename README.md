@@ -116,9 +116,9 @@ A plan looks like this:
 | Model setup | ✅ Finds existing GGUF models (llama.cpp, Hugging Face, LM Studio, Ollama), resumable download with SHA-256 check, picks a smaller model under 8 GB | GPU detection on Windows and Linux |
 | Local model (`llm`) | ✅ Starts llama-server, routes typed requests with schema-constrained output | Multi-step requests |
 | Skills (`skills`) | ✅ Sort by type, group by month, rename screenshots, largest and oldest files | Duplicates, bulk rename by pattern |
-| Safety rules (`policy`) | ✅ Allowed folders with symlinks resolved, `..` blocking, name checks, step limit, checked at preview and again at apply | Block system folders |
+| Safety rules (`policy`) | ✅ Allowed folders with symlinks resolved, system folders and `..` blocked, name checks, step limit, checked at preview and again at apply | |
 | Execution (`executor`) | ✅ Create, move and rename without overwriting | Moves across drives |
-| History and undo (`history`, `journal`) | ✅ Saved to disk per run with the request, model choice, plan and each step; undo from History | Remove empty folders on undo |
+| History and undo (`history`, `journal`) | ✅ Saved to disk per run with the request, model choice, plan and each step; undo from History, also after a crash or after the folder was removed from Tidy | Remove empty folders on undo |
 | Desktop UI | ✅ Welcome, folder picker, snapshot, preview, done, history, settings | Installers, signing |
 
 ## Download

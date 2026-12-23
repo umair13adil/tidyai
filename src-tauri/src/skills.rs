@@ -57,20 +57,24 @@ pub struct FileInfo {
     pub modified: SystemTime,
 }
 
-/// Files directly inside `dir`. Hidden files and system files are skipped.
+/// Files directly inside `dir`. Hidden files, system files, shortcuts and files
+/// that another app is still writing are skipped.
 pub fn list_files(dir: &Path) -> io::Result<Vec<FileInfo>> {
     let mut out = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') || SYSTEM_FILES.contains(&name.to_lowercase().as_str()) {
+        // The journal stores names as text, so a name that isn't text can't be undone.
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if name.starts_with('.') || leave_alone(&name) {
             continue;
         }
         // Links are left alone: moving one is safe, but its size and date mislead.
         let Ok(meta) = entry.path().symlink_metadata() else {
             continue;
         };
-        if !meta.is_file() {
+        if !meta.is_file() || hidden(&meta) {
             continue;
         }
         out.push(FileInfo {
@@ -80,8 +84,53 @@ pub fn list_files(dir: &Path) -> io::Result<Vec<FileInfo>> {
             modified: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
         });
     }
+    // Firefox writes "a.pdf.part" next to an empty "a.pdf". Moving either one
+    // breaks the download.
+    out.retain(|f| {
+        let mut part = f.path.clone().into_os_string();
+        part.push(".part");
+        !Path::new(&part).exists()
+    });
     out.sort_by_key(|a| a.name.to_lowercase());
     Ok(out)
+}
+
+#[cfg(windows)]
+fn hidden(meta: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const HIDDEN: u32 = 0x2;
+    const SYSTEM: u32 = 0x4;
+    meta.file_attributes() & (HIDDEN | SYSTEM) != 0
+}
+
+#[cfg(not(windows))]
+fn hidden(_: &fs::Metadata) -> bool {
+    false
+}
+
+/// Unfinished downloads and shortcuts, by extension.
+const LEAVE_EXTENSIONS: &[&str] = &[
+    "crdownload",
+    "part",
+    "partial",
+    "download",
+    "opdownload",
+    "tmp",
+    "lnk",
+    "url",
+    "desktop",
+    "webloc",
+];
+
+fn leave_alone(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    SYSTEM_FILES.contains(&lower.as_str())
+        // Office keeps "~$report.docx" next to a document that is open.
+        || lower.starts_with("~$")
+        || Path::new(&lower)
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| LEAVE_EXTENSIONS.contains(&e))
 }
 
 const SYSTEM_FILES: &[&str] = &["desktop.ini", "thumbs.db", "icon\r"];
@@ -674,6 +723,28 @@ mod tests {
             s,
             Step::Move { to, .. } if to.ends_with("PDFs/a (2).pdf")
         )));
+    }
+
+    #[test]
+    fn leaves_unfinished_downloads_and_shortcuts() {
+        let dir = folder(
+            "leave",
+            &[
+                "movie.mkv.crdownload",
+                "big.pdf",
+                "big.pdf.part",
+                "~$report.docx",
+                "App.lnk",
+                "report.docx",
+            ],
+        );
+        let names: Vec<String> = list_files(&dir)
+            .unwrap()
+            .into_iter()
+            .map(|f| f.name)
+            .collect();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(names, ["report.docx"]);
     }
 
     #[test]
