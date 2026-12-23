@@ -101,6 +101,15 @@ impl Policy {
                 self.check_path(to)
             }
             Step::SaveText { to, .. } => self.check_path(to),
+            Step::SaveMade { part, to } => {
+                // Only a file TidyAI made itself, so this can't rename anything else.
+                let name = part.file_name().unwrap_or_default().to_string_lossy();
+                if !self.restoring && (!is_made_part(&name) || part.parent() != to.parent()) {
+                    return Err(PolicyError::InvalidName(name.into_owned()));
+                }
+                self.check_path(part)?;
+                self.check_path(to)
+            }
             Step::Rename { path, new_name } => {
                 self.check_path(path)?;
                 if self.restoring {
@@ -181,9 +190,20 @@ fn check_one_component(name: &str) -> Result<(), PolicyError> {
     }
 }
 
+/// The temporary name of a file the window is making. See [`crate::made`].
+pub fn made_part_name(id: &str) -> String {
+    format!("{MADE_PART}{id}.tmp")
+}
+
+pub fn is_made_part(name: &str) -> bool {
+    name.starts_with(MADE_PART) && name.ends_with(".tmp")
+}
+
+const MADE_PART: &str = ".tidyai-made-";
+
 /// Names TidyAI gives to files have to work on every system, because folders are
 /// often synced. Windows is the strictest, so its rules apply everywhere.
-fn check_file_name(name: &str) -> Result<(), PolicyError> {
+pub fn check_file_name(name: &str) -> Result<(), PolicyError> {
     check_one_component(name)?;
     let bad_char = |c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c);
     let base = name.split('.').next().unwrap_or_default().trim_end();

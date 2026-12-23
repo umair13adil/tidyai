@@ -43,6 +43,10 @@ pub fn apply(policy: &Policy, step: &Step) -> io::Result<()> {
                 to: part.to_path_buf(),
             })
         }),
+        Step::SaveMade { part, to } => {
+            refuse_if_exists(to)?;
+            fs::rename(part, to)
+        }
         Step::SaveText { to, text } => write_new(to, |part| fs::write(part, text)),
     }
 }

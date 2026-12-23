@@ -13,6 +13,7 @@ pub mod hardware;
 pub mod history;
 pub mod journal;
 pub mod llm;
+mod made;
 pub mod memory;
 pub mod models;
 pub mod naming;
@@ -117,6 +118,7 @@ pub fn run() {
             tauri_app.manage(app::AppState::new(paths));
             tauri_app.manage(report::commands::ReportState::default());
             tauri_app.manage(pictures::PictureState::default());
+            tauri_app.manage(made::Made::default());
             tauri_app.manage(files::FilesState::default());
             let args: Vec<String> = std::env::args_os()
                 .map(|a| a.to_string_lossy().into_owned())
@@ -133,6 +135,14 @@ pub fn run() {
             summarize_folder,
             check_plan,
             app::launch_info,
+            pictures::moments_offered,
+            pictures::moments_people,
+            pictures::moments_find,
+            pictures::moments_photos,
+            made::made_begin,
+            made::made_write,
+            made::made_cancel,
+            made::made_save,
             ai::get_hardware,
             ai::get_model,
             ai::model_status,

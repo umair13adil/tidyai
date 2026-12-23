@@ -38,15 +38,22 @@ pub enum Step {
         to: PathBuf,
         text: String,
     },
+    /// A file the window made, such as a video. It is complete in `part`, next to
+    /// `to`, and gets its real name.
+    SaveMade {
+        part: PathBuf,
+        to: PathBuf,
+    },
 }
 
 impl Step {
     /// The new file this step makes. Undo moves it to the recycle bin.
     pub fn new_file(&self) -> Option<&Path> {
         match self {
-            Step::SaveCopy { to, .. } | Step::SavePdf { to, .. } | Step::SaveText { to, .. } => {
-                Some(to)
-            }
+            Step::SaveCopy { to, .. }
+            | Step::SavePdf { to, .. }
+            | Step::SaveText { to, .. }
+            | Step::SaveMade { to, .. } => Some(to),
             _ => None,
         }
     }

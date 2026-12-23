@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState } from "react";
 import { errorText } from "./service";
+import type { Photo } from "./memories";
 import type { ModelDownload, PlanPreview } from "./types";
 
 export interface PictureFile {
@@ -70,6 +71,26 @@ export interface Found {
   stopped: boolean;
 }
 
+export interface Moment {
+  kind: "this_week" | "trip" | "day" | "year" | "years" | "people";
+  title: string;
+  subtitle: string;
+  photos: Photo[];
+}
+
+export interface Moments {
+  moments: Moment[];
+  looked: number;
+  failed: number;
+  stopped: boolean;
+}
+
+/** What TidyAI keeps about pictures: how many it described, and checked for faces. */
+export interface Remembered {
+  described: number;
+  checkedForFaces: number;
+}
+
 export interface VisionStatus {
   ready: boolean;
   totalBytes: number;
@@ -86,9 +107,15 @@ export const pictures = {
   find: (scope: Scope, query: string) => invoke<Found>("pictures_find", { scope, query }),
   understand: (request: string) => invoke<Understood>("pictures_understand", { request }),
   preview: (scope: Scope, action: Action, request: string | null) => invoke<PicturePreview>("pictures_preview", { scope, action, request }),
-  /** How many pictures have a saved description. */
-  seen: () => invoke<number>("pictures_seen"),
+  seen: () => invoke<Remembered>("pictures_seen"),
   forget: () => invoke<void>("pictures_forget"),
+  /** Whether TidyAI looks for faces to offer memories. Pass a value to change it. */
+  momentsOffered: (on: boolean | null = null) => invoke<boolean>("moments_offered", { on }),
+  /** Whether the folder has photos of people. A new call ends the one before it. */
+  hasPeople: (folder: string, subfolders: boolean) => invoke<boolean>("moments_people", { folder, subfolders }),
+  moments: (scope: Scope) => invoke<Moments>("moments_find", { scope }),
+  /** What a memory needs to know about photos the user chose, oldest first. */
+  momentPhotos: (scope: Scope) => invoke<Photo[]>("moments_photos", { scope }),
   visionStatus: () => invoke<VisionStatus>("vision_status"),
   removeVision: () => invoke<void>("remove_vision"),
 };

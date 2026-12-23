@@ -3,7 +3,10 @@
 //! Pictures come from anywhere, and a damaged one can crash or hang a decoder. In
 //! a separate process that only costs one picture, not the app or a run halfway.
 
-use super::edit::{self, Details, Edit, Measure};
+use super::{
+    edit::{self, Details, Edit, Measure},
+    faces::{self, Portrait},
+};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -37,6 +40,9 @@ pub enum Job {
         path: PathBuf,
     },
     Details {
+        path: PathBuf,
+    },
+    Portrait {
         path: PathBuf,
     },
     SaveCopy {
@@ -142,6 +148,10 @@ pub fn measure(path: PathBuf) -> io::Result<Measure> {
     run(&Job::Measure { path })
 }
 
+pub fn portrait(path: PathBuf) -> io::Result<Portrait> {
+    run(&Job::Portrait { path })
+}
+
 /// Closes the workers when TidyAI exits.
 pub fn stop() {
     IDLE.lock().unwrap().clear();
@@ -180,6 +190,7 @@ fn answer(job: &Job) -> Result<serde_json::Value, String> {
             edit::open(path).map(|p| to_value((p.image.width(), p.image.height())))
         }
         Job::Measure { path } => edit::measure(path).map(to_value),
+        Job::Portrait { path } => faces::portrait(path).map(to_value),
         Job::Details { path } => Ok(to_value(edit::details(path))),
         Job::SaveCopy { from, to, edit } => edit::save_copy(from, to, *edit).map(to_value),
         Job::SavePdf { pages, to } => edit::save_pdf(pages, to).map(to_value),

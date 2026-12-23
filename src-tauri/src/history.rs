@@ -125,6 +125,7 @@ fn pending_step_ran(step: &Step) -> bool {
         Step::SaveCopy { to, .. } | Step::SavePdf { to, .. } | Step::SaveText { to, .. } => {
             exists(to)
         }
+        Step::SaveMade { part, to } => !exists(part) && exists(to),
     }
 }
 
@@ -547,6 +548,7 @@ fn view(step: &Step, state: StepState, error: Option<String>, root: &Path) -> St
             format!("{} pictures → {}", pages.len(), rel(to, root)),
         ),
         Step::SaveText { to, .. } => ("save text", rel(to, root)),
+        Step::SaveMade { to, .. } => ("save file", rel(to, root)),
     };
     StepView {
         op,
