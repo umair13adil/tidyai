@@ -2,10 +2,10 @@
 
 use crate::{
     download::{self, Outcome},
-    history::{self, RunMeta, RunResult, RunStatus, RunView, Store, trace},
+    history::{self, RunMeta, RunResult, RunStatus, RunView, Store, UndoResult, trace},
     llm::{self, server},
     models::{self, CatalogModel, FoundModel},
-    policy::Policy,
+    policy::{self, Policy},
     settings::Settings,
     skills::{self, Built, FolderSnapshot, Skill, Suggestion},
 };
@@ -48,6 +48,8 @@ pub struct AppState {
     plans: Mutex<HashMap<String, Pending>>,
     download_cancel: Mutex<Option<Arc<AtomicBool>>>,
     store: Store,
+    /// Held while files are being changed, so an undo never overlaps a run.
+    changing: Arc<Mutex<()>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -92,6 +94,7 @@ impl AppState {
             .unwrap_or(8_000_000_000);
         let settings = Settings::load(&paths.settings);
         let store = Store::new(paths.journal.clone());
+        let _ = store.recover();
         Self {
             memory,
             settings: Mutex::new(settings),
@@ -100,6 +103,7 @@ impl AppState {
             plans: Mutex::new(HashMap::new()),
             download_cancel: Mutex::new(None),
             store,
+            changing: Arc::default(),
             paths,
         }
     }
@@ -109,17 +113,30 @@ impl AppState {
     }
 
     fn policy(&self) -> Policy {
-        Policy::new(self.settings.lock().unwrap().folders.clone())
+        let mut folders = self.settings.lock().unwrap().folders.clone();
+        folders.retain(|f| !policy::is_system_folder(f, &self.paths.home));
+        Policy::new(folders)
     }
 
     /// Only folders the user added in Tidy may be read or changed.
     fn allowed_folder(&self, path: &str) -> CmdResult<PathBuf> {
         let p = PathBuf::from(path);
+        self.refuse_system_folder(&p)?;
         if self.settings.lock().unwrap().folders.contains(&p) {
             Ok(p)
         } else {
             Err(format!("{path} isn't one of Tidy's folders. Add it first."))
         }
+    }
+
+    fn refuse_system_folder(&self, p: &Path) -> CmdResult<()> {
+        if policy::is_system_folder(p, &self.paths.home) {
+            return Err(format!(
+                "{} belongs to the system or to installed apps, so Tidy won't change it. Choose a folder with your own files.",
+                p.display()
+            ));
+        }
+        Ok(())
     }
 
     fn recommended(&self) -> CatalogModel {
@@ -530,6 +547,7 @@ pub fn add_folder(state: State<'_, AppState>, path: String) -> CmdResult<()> {
     if !p.is_absolute() || !p.is_dir() {
         return Err(format!("{path} isn't a folder."));
     }
+    state.refuse_system_folder(&p)?;
     let mut s = state.settings.lock().unwrap();
     if !s.folders.contains(&p) {
         s.folders.push(p);
@@ -759,7 +777,9 @@ pub async fn apply_plan(state: State<'_, AppState>, plan_id: String) -> CmdResul
     // Check again: settings may have changed since the preview.
     policy.check_plan(&pending.built.plan).map_err(err)?;
     let journal = state.paths.journal.clone();
+    let changing = state.changing.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let _guard = changing.lock().unwrap();
         Store::new(journal).apply(&policy, meta, &pending.built.plan.steps)
     })
     .await
@@ -768,16 +788,19 @@ pub async fn apply_plan(state: State<'_, AppState>, plan_id: String) -> CmdResul
 }
 
 #[tauri::command]
-pub async fn undo_run(state: State<'_, AppState>, run_id: String) -> CmdResult<u64> {
+pub async fn undo_run(state: State<'_, AppState>, run_id: String) -> CmdResult<UndoResult> {
     if run_id.contains(['/', '\\']) || run_id.contains("..") {
         return Err("Unknown run.".into());
     }
-    let policy = state.policy();
     let journal = state.paths.journal.clone();
-    tauri::async_runtime::spawn_blocking(move || Store::new(journal).undo(&policy, &run_id))
-        .await
-        .map_err(err)?
-        .map_err(err)
+    let changing = state.changing.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = changing.lock().unwrap();
+        Store::new(journal).undo(&run_id)
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)
 }
 
 #[tauri::command]

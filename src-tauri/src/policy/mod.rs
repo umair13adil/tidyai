@@ -43,13 +43,26 @@ impl std::error::Error for PolicyError {}
 pub struct Policy {
     allowed_roots: Vec<PathBuf>,
     max_steps: usize,
+    /// True when putting files back: their old names are allowed as they were.
+    restoring: bool,
 }
 
 impl Policy {
     pub fn new(allowed_roots: Vec<PathBuf>) -> Self {
         Self {
             allowed_roots,
-            max_steps: 5_000,
+            max_steps: 100_000,
+            restoring: false,
+        }
+    }
+
+    /// Rules for undoing a run in `folder`. The user allowed that folder when the
+    /// run was approved, so undo works even after it was removed from Tidy. Old
+    /// names are accepted even if Tidy would not pick them itself.
+    pub fn for_undo(folder: PathBuf) -> Self {
+        Self {
+            restoring: true,
+            ..Self::new(vec![folder])
         }
     }
 
@@ -81,7 +94,11 @@ impl Policy {
             }
             Step::Rename { path, new_name } => {
                 self.check_path(path)?;
-                check_file_name(new_name)
+                if self.restoring {
+                    check_one_component(new_name)
+                } else {
+                    check_file_name(new_name)
+                }
             }
         }
     }
@@ -135,16 +152,128 @@ fn resolve_existing(path: &Path) -> io::Result<PathBuf> {
     Err(io::ErrorKind::NotFound.into())
 }
 
-fn check_file_name(name: &str) -> Result<(), PolicyError> {
+/// The least a name must satisfy: it stays in the same folder.
+fn check_one_component(name: &str) -> Result<(), PolicyError> {
     let bad = name.is_empty()
         || name == "."
         || name == ".."
-        || name.chars().any(|c| matches!(c, '/' | '\\' | ':' | '\0'));
+        || name.contains(|c| c == '\0' || std::path::is_separator(c));
     if bad {
         Err(PolicyError::InvalidName(name.to_string()))
     } else {
         Ok(())
     }
+}
+
+/// Names Tidy gives to files have to work on every system, because folders are
+/// often synced. Windows is the strictest, so its rules apply everywhere.
+fn check_file_name(name: &str) -> Result<(), PolicyError> {
+    check_one_component(name)?;
+    let bad_char = |c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c);
+    let base = name.split('.').next().unwrap_or_default().trim_end();
+    if name.contains(bad_char) || name.ends_with(['.', ' ']) || is_reserved(base) {
+        return Err(PolicyError::InvalidName(name.to_string()));
+    }
+    Ok(())
+}
+
+/// Device names that Windows does not allow as file names, with any extension.
+fn is_reserved(base: &str) -> bool {
+    let upper = base.to_uppercase();
+    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        return true;
+    }
+    upper
+        .strip_prefix("COM")
+        .or_else(|| upper.strip_prefix("LPT"))
+        .is_some_and(|n| n.len() == 1 && n.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// Folders that belong to the system or to installed apps. Tidying them could
+/// break the computer, so they can't be added to Tidy.
+pub fn is_system_folder(path: &Path, home: &Path) -> bool {
+    // A path that doesn't exist yet is resolved through its closest parent, so
+    // both sides of each comparison are written the same way on Windows.
+    let real = |p: &Path| {
+        p.ancestors()
+            .find_map(|a| {
+                let found = a.canonicalize().ok()?;
+                let rest = p.strip_prefix(a).ok()?;
+                Some(if rest.as_os_str().is_empty() {
+                    found
+                } else {
+                    found.join(rest)
+                })
+            })
+            .unwrap_or_else(|| p.to_path_buf())
+    };
+    let (path, home) = (real(path), real(home));
+
+    let app_data = if cfg!(windows) {
+        "AppData"
+    } else if cfg!(target_os = "macos") {
+        "Library"
+    } else {
+        ".local"
+    };
+    if path.starts_with(home.join(app_data)) {
+        return true;
+    }
+    // Checked first because on some systems home is inside a system folder.
+    if path.starts_with(&home) {
+        return false;
+    }
+    // The system drive, or the folder that holds every user's home.
+    if home.starts_with(&path) {
+        return true;
+    }
+    system_folders()
+        .iter()
+        .map(|s| real(s))
+        .any(|s| path.starts_with(&s) || s.starts_with(&path))
+}
+
+#[cfg(windows)]
+fn system_folders() -> Vec<PathBuf> {
+    [
+        "SystemRoot",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+        "ProgramData",
+    ]
+    .iter()
+    .filter_map(std::env::var_os)
+    .map(PathBuf::from)
+    .filter(|p| p.is_absolute())
+    .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn system_folders() -> Vec<PathBuf> {
+    [
+        "/System",
+        "/Library",
+        "/Applications",
+        "/bin",
+        "/sbin",
+        "/usr",
+        "/private/etc",
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .collect()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn system_folders() -> Vec<PathBuf> {
+    [
+        "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/opt", "/proc", "/sbin", "/sys",
+        "/usr", "/var",
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .collect()
 }
 
 #[cfg(test)]
@@ -217,6 +346,52 @@ mod tests {
             policy().check_step(&step),
             Err(PolicyError::InvalidName(_))
         ));
+    }
+
+    #[test]
+    fn blocks_names_windows_cannot_store() {
+        let try_name = |policy: &Policy, name: &str| {
+            policy.check_step(&Step::Rename {
+                path: root().join("a.txt"),
+                new_name: name.into(),
+            })
+        };
+        for bad in [
+            "CON", "nul.txt", "com1.pdf", "a?.pdf", "a|b", "x.", "x ", "a\tb",
+        ] {
+            assert!(try_name(&policy(), bad).is_err(), "{bad:?}");
+        }
+        for good in [
+            "Console.txt",
+            "COM10.txt",
+            "2026-11-03 Acme invoice.pdf",
+            "Büro.pdf",
+        ] {
+            assert!(try_name(&policy(), good).is_ok(), "{good:?}");
+        }
+        // Undo has to give files back whatever name they had.
+        let undo = Policy::for_undo(root());
+        assert!(try_name(&undo, "a?.pdf").is_ok());
+        assert!(try_name(&undo, "../a.pdf").is_err());
+    }
+
+    #[test]
+    fn recognizes_system_folders() {
+        let base = root().join("system-check");
+        let home = base.join("home").join("me");
+        let docs = home.join("Documents");
+        std::fs::create_dir_all(&docs).unwrap();
+        assert!(!is_system_folder(&docs, &home));
+        assert!(!is_system_folder(&home, &home));
+        assert!(is_system_folder(home.parent().unwrap(), &home));
+        let system = if cfg!(windows) {
+            PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+        } else {
+            PathBuf::from("/usr")
+        };
+        assert!(is_system_folder(&system, &home));
+        assert!(is_system_folder(&system.join("bin"), &home));
+        assert!(is_system_folder(system.ancestors().last().unwrap(), &home));
     }
 
     #[test]

@@ -115,6 +115,12 @@ export interface RunResult {
   folderName: string;
 }
 
+/** What an undo did. `failed` files are still where the run put them. */
+export interface UndoResult {
+  restored: number;
+  failed: number;
+}
+
 export type RunStatus = "running" | "done" | "undone" | "read_only";
 
 /** One line of a run's trace: request, model choice, plan, approval, result. */
