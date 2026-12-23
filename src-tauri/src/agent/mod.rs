@@ -43,6 +43,12 @@ pub enum Step {
         to: PathBuf,
         text: String,
     },
+    /// A file the window made, such as a video. It is complete in `part`, next to
+    /// `to`, and gets its real name.
+    SaveMade {
+        part: PathBuf,
+        to: PathBuf,
+    },
 }
 
 impl Step {
@@ -52,7 +58,8 @@ impl Step {
             Step::SaveCopy { to, .. }
             | Step::CleanVideo { to, .. }
             | Step::SavePdf { to, .. }
-            | Step::SaveText { to, .. } => Some(to),
+            | Step::SaveText { to, .. }
+            | Step::SaveMade { to, .. } => Some(to),
             _ => None,
         }
     }

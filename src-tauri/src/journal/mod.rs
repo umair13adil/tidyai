@@ -52,7 +52,8 @@ pub fn inverse(step: &Step) -> Option<Step> {
         | Step::SaveCopy { .. }
         | Step::CleanVideo { .. }
         | Step::SavePdf { .. }
-        | Step::SaveText { .. } => None,
+        | Step::SaveText { .. }
+        | Step::SaveMade { .. } => None,
         Step::Move { from, to } => Some(Step::Move {
             from: to.clone(),
             to: from.clone(),
