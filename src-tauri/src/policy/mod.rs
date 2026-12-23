@@ -57,8 +57,8 @@ impl Policy {
     }
 
     /// Rules for undoing a run in `folder`. The user allowed that folder when the
-    /// run was approved, so undo works even after it was removed from Tidy. Old
-    /// names are accepted even if Tidy would not pick them itself.
+    /// run was approved, so undo works even after it was removed from TidyAI. Old
+    /// names are accepted even if TidyAI would not pick them itself.
     pub fn for_undo(folder: PathBuf) -> Self {
         Self {
             restoring: true,
@@ -165,7 +165,7 @@ fn check_one_component(name: &str) -> Result<(), PolicyError> {
     }
 }
 
-/// Names Tidy gives to files have to work on every system, because folders are
+/// Names TidyAI gives to files have to work on every system, because folders are
 /// often synced. Windows is the strictest, so its rules apply everywhere.
 fn check_file_name(name: &str) -> Result<(), PolicyError> {
     check_one_component(name)?;
@@ -190,7 +190,7 @@ fn is_reserved(base: &str) -> bool {
 }
 
 /// Folders that belong to the system or to installed apps. Tidying them could
-/// break the computer, so they can't be added to Tidy.
+/// break the computer, so they can't be added to TidyAI.
 pub fn is_system_folder(path: &Path, home: &Path) -> bool {
     // A path that doesn't exist yet is resolved through its closest parent, so
     // both sides of each comparison are written the same way on Windows.

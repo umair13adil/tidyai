@@ -1,0 +1,53 @@
+name: Windows package
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+      - run: ./scripts/fetch-llama-server.ps1
+      - run: pnpm notices
+      - run: pnpm bundle --bundles nsis
+      - run: ./scripts/build-msix.ps1
+      - name: Install the package and check that it starts
+        run: ./scripts/smoke-test-msix.ps1
+      - name: Windows App Certification Kit
+        run: ./scripts/certify-msix.ps1
+      - name: Collect the installer
+        run: Copy-Item src-tauri/target/release/bundle/nsis/*.exe out/
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: TidyAI-windows-x64
+          path: |
+            out/*.exe
+            out/*.msix
+            out/*.cer
+            out/*.xml
+            out/*.png
+          retention-days: 30

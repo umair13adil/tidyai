@@ -30,6 +30,8 @@ pub struct Paths {
     pub logs: PathBuf,
     pub home: PathBuf,
     pub cache: Option<PathBuf>,
+    /// Files that ship with the app, including the AI engine.
+    pub resources: Option<PathBuf>,
 }
 
 struct Pending {
@@ -122,21 +124,23 @@ impl AppState {
         Policy::new(folders)
     }
 
-    /// Only folders the user added in Tidy may be read or changed.
+    /// Only folders the user added in TidyAI may be read or changed.
     fn allowed_folder(&self, path: &str) -> CmdResult<PathBuf> {
         let p = PathBuf::from(path);
         self.refuse_system_folder(&p)?;
         if self.settings.lock().unwrap().folders.contains(&p) {
             Ok(p)
         } else {
-            Err(format!("{path} isn't one of Tidy's folders. Add it first."))
+            Err(format!(
+                "{path} isn't one of TidyAI's folders. Add it first."
+            ))
         }
     }
 
     fn refuse_system_folder(&self, p: &Path) -> CmdResult<()> {
         if policy::is_system_folder(p, &self.paths.home) {
             return Err(format!(
-                "{} belongs to the system or to installed apps, so Tidy won't change it. Choose a folder with your own files.",
+                "{} belongs to the system or to installed apps, so TidyAI won't change it. Choose a folder with your own files.",
                 p.display()
             ));
         }
@@ -176,11 +180,15 @@ async fn start_model(app: AppHandle, model: PathBuf) {
     set_status(&app, ModelStatus::WarmingUp);
     let state = app.state::<AppState>();
     state.server.lock().unwrap().take();
-    let Some(binary) = server::find_binary() else {
+    let Some(binary) = server::find_binary(state.paths.resources.as_deref()) else {
         set_status(
             &app,
             ModelStatus::Failed {
-                message: "Tidy couldn't find llama-server. Install llama.cpp, or run scripts/fetch-llama-server.".into(),
+                message: if cfg!(any(debug_assertions, not(windows))) {
+                    "TidyAI couldn't find llama-server. Install llama.cpp, or run scripts/fetch-llama-server.".into()
+                } else {
+                    "Part of TidyAI is missing. Install TidyAI again to fix it.".into()
+                },
             },
         );
         return;
@@ -198,7 +206,7 @@ async fn start_model(app: AppHandle, model: PathBuf) {
             return;
         }
     };
-    let base = started.base_url();
+    let base = started.endpoint().url;
     *state.server.lock().unwrap() = Some(started);
     let alive = || {
         app.state::<AppState>()
@@ -295,7 +303,7 @@ pub fn get_model(state: State<'_, AppState>) -> ModelInfo {
             ModelInfo {
                 name: rec.name.into(),
                 quant: rec.quant.into(),
-                size_bytes: rec.approx_bytes,
+                size_bytes: rec.bytes,
                 context_tokens: CONTEXT_TOKENS,
                 backend: backend.into(),
                 tier: if rec.basic { "basic" } else { "standard" },
@@ -376,7 +384,7 @@ pub async fn start_model_download(
     let part_len = std::fs::metadata(dest.with_extension("gguf.part"))
         .map(|m| m.len())
         .unwrap_or(0);
-    let needed = model.approx_bytes.saturating_sub(part_len) + 1_000_000_000;
+    let needed = model.bytes.saturating_sub(part_len) + 1_000_000_000;
     if let Some(free) = free_space(&state.paths.models)
         && free < needed
     {
@@ -385,7 +393,7 @@ pub async fn start_model_download(
             ModelStatus::LowDisk {
                 needed_bytes: needed,
                 free_bytes: free,
-                smaller_model_bytes: models::SMALL.approx_bytes,
+                smaller_model_bytes: models::SMALL.bytes,
             },
         );
         return Ok(());
@@ -397,7 +405,7 @@ pub async fn start_model_download(
         &app,
         ModelStatus::Downloading {
             downloaded_bytes: part_len,
-            total_bytes: model.approx_bytes,
+            total_bytes: model.bytes,
             seconds_left: None,
             paused: false,
         },
@@ -405,7 +413,7 @@ pub async fn start_model_download(
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         let progress_app = app2.clone();
-        let result = download::download(model.url, &dest, cancel, move |p| {
+        let result = download::download(&model, &dest, cancel, move |p| {
             set_status(
                 &progress_app,
                 ModelStatus::Downloading {
@@ -566,7 +574,7 @@ pub async fn scan_folder(state: State<'_, AppState>, path: String) -> CmdResult<
     tauri::async_runtime::spawn_blocking(move || skills::snapshot(&dir))
         .await
         .map_err(err)?
-        .map_err(|e| format!("Tidy can't read {path}: {e}"))
+        .map_err(|e| format!("TidyAI can't read {path}: {e}"))
 }
 
 #[tauri::command]
@@ -584,6 +592,8 @@ pub async fn suggestions(state: State<'_, AppState>, path: String) -> CmdResult<
 #[serde(rename_all = "camelCase")]
 pub struct PlanPreview {
     id: String,
+    /// The task was picked by the AI model from a typed request.
+    from_ai: bool,
     #[serde(flatten)]
     built: Built,
 }
@@ -599,6 +609,7 @@ fn store_plan(
     let id = format!("plan-{}", history::now_nanos());
     let preview = PlanPreview {
         id: id.clone(),
+        from_ai: request.is_some(),
         built: built.clone(),
     };
     let mut plans = state.plans.lock().unwrap();
@@ -632,7 +643,7 @@ fn planned_trace(built: &Built) -> history::TraceEntry {
         trace(
             "Planned",
             format!(
-                "{} changes{}, checked against Tidy's folder rules",
+                "{} changes{}, checked against TidyAI's folder rules",
                 skills::thousands(built.moves),
                 if built.new_folders > 0 {
                     format!(" into {} new folders", built.new_folders)
@@ -672,7 +683,7 @@ pub async fn preview_request(
         .lock()
         .unwrap()
         .as_ref()
-        .map(|s| s.base_url())
+        .map(|s| s.endpoint())
         .ok_or("The AI model isn't running yet.")?;
     let d = dir.clone();
     let context = tauri::async_runtime::spawn_blocking(move || folder_context(&d))
@@ -685,7 +696,7 @@ pub async fn preview_request(
         Some(s) => s,
         None => {
             let reply = if route.reply.trim().is_empty() {
-                "Tidy can't do that yet. Try one of the suggestions.".to_string()
+                "TidyAI can't do that yet. Try one of the suggestions.".to_string()
             } else {
                 route.reply
             };
@@ -924,6 +935,20 @@ pub fn set_history_days(
     }
     state.store.prune(days).map_err(err)?;
     Ok(settings_view(&app, &state))
+}
+
+/// Opens the licenses of the software TidyAI is built from. Installed copies
+/// carry the file; a development build doesn't.
+#[tauri::command]
+pub fn open_notices(state: State<'_, AppState>) -> CmdResult<()> {
+    let file = state
+        .paths
+        .resources
+        .as_ref()
+        .map(|r| r.join("THIRD-PARTY-NOTICES.txt"))
+        .filter(|f| f.is_file())
+        .ok_or("The license list only comes with the installed app.")?;
+    tauri_plugin_opener::open_path(file, None::<&str>).map_err(err)
 }
 
 #[tauri::command]

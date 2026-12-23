@@ -1,10 +1,10 @@
-# Contributing to Tidy
+# Contributing to TidyAI
 
-Thanks for helping make Tidy better! This guide explains how to get set up and how changes get merged.
+Thanks for helping make TidyAI better! This guide explains how to get set up and how changes get merged.
 
 ## Ways to help
 
-- **Report bugs** using the bug report template. Include your OS, RAM, GPU and the Tidy version.
+- **Report bugs** using the bug report template. Include your OS, RAM, GPU and the TidyAI version.
 - **Test on your hardware.** Reports from low-RAM laptops and different GPUs are especially useful.
 - **Suggest features** using the feature request template.
 - **Write code or docs.** Look for issues labelled `good first issue` or `help wanted`.
@@ -31,10 +31,10 @@ cargo fmt   --manifest-path src-tauri/Cargo.toml
 
 ## Safety rules for code changes
 
-Tidy edits people's real files, so a few rules are non-negotiable:
+TidyAI edits people's real files, so a few rules are non-negotiable:
 
 - The model **never** executes anything directly. It only proposes a plan that the Rust core validates.
-- No code path may permanently delete user files. "Remove" means moving to a Tidy holding folder or the OS trash.
+- No code path may permanently delete user files. "Remove" means moving to a TidyAI holding folder or the OS trash.
 - Every file operation must be written to the journal **before** it runs, so it can be undone.
 - No shell execution and no network calls other than the local llama-server and the model download.
 

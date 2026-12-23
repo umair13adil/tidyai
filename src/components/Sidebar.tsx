@@ -23,7 +23,7 @@ export function Sidebar({ section, onNavigate, folders, activeFolderId, onOpenFo
     <nav className="sidebar" aria-label="Main">
       <div className="brand">
         <Logo size={30} />
-        Tidy
+        TidyAI
       </div>
       {items.map((item) => (
         <button

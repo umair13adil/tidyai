@@ -1,4 +1,4 @@
-// The UI talks to Tidy's Rust core only through this file. Every method is an
+// The UI talks to TidyAI's Rust core only through this file. Every method is an
 // `invoke()` of a command in src-tauri/src/app.rs; model status also arrives as
 // a "model-status" event while it downloads or starts.
 
@@ -52,12 +52,22 @@ export const tidy = {
   settings: () => invoke<Settings>("settings"),
   removeFolder: (path: string) => invoke<Settings>("remove_folder", { path }),
   setHistoryDays: (days: number) => invoke<Settings>("set_history_days", { days }),
+  openNotices: () => invoke<void>("open_notices"),
   clearHistory: () => invoke<Settings>("clear_history"),
 };
 
+const REPO = "https://github.com/umair13adil/tidyai";
+export const PRIVACY_URL = `${REPO}/blob/main/PRIVACY.md`;
+
+/** A new GitHub issue with the task filled in. File names are never included. */
+export function reportUrl(task: string): string {
+  const body = `Task: ${task}\n\nWhat I asked for:\n\nWhat TidyAI suggested, and what was wrong with it:\n\n(This page is public. Leave out private file names.)`;
+  return `${REPO}/issues/new?${new URLSearchParams({ title: "Problem with a result", body })}`;
+}
+
 /** Asks for a folder with the system picker. Null if the user cancels. */
 export async function chooseFolder(): Promise<string | null> {
-  const picked = await open({ directory: true, multiple: false, title: "Choose a folder for Tidy" });
+  const picked = await open({ directory: true, multiple: false, title: "Choose a folder for TidyAI" });
   return typeof picked === "string" ? picked : null;
 }
 

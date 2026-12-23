@@ -56,7 +56,7 @@ export function SuggestionCard({ suggestion, onPick, disabled }: { suggestion: S
 }
 
 /**
- * The "Ask Tidy" box. Typed requests need the AI model, so until it is ready the
+ * The "Ask TidyAI" box. Typed requests need the AI model, so until it is ready the
  * box explains why and points back at the suggestions, which work without it.
  */
 export function RequestBox({ folderName, onSubmit }: { folderName: string; onSubmit: (text: string) => Promise<void> }) {
@@ -66,7 +66,7 @@ export function RequestBox({ folderName, onSubmit }: { folderName: string; onSub
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  let note = "The AI model is ready. Describe what you want, and Tidy will show a preview first.";
+  let note = "The AI model is ready. Describe what you want, and TidyAI will show a preview first.";
   if (status.state === "downloading") {
     note = `The AI model is still downloading (${downloadPercent(status)}%). You can use the suggestions above right now.`;
   } else if (status.state === "warming_up") {
@@ -93,7 +93,7 @@ export function RequestBox({ folderName, onSubmit }: { folderName: string; onSub
   return (
     <form className="stack" style={{ gap: 8 }} onSubmit={submit}>
       <label htmlFor="request" className="h2" style={{ fontSize: 14 }}>
-        Ask Tidy
+        Ask TidyAI
       </label>
       <div className={`request-box${ready ? "" : " waiting"}`}>
         <Icon name="sparkle" />
@@ -101,7 +101,7 @@ export function RequestBox({ folderName, onSubmit }: { folderName: string; onSub
           id="request"
           value={text}
           onChange={(e) => setText(e.currentTarget.value)}
-          placeholder={ready ? "Try: rename my screenshots by date" : `Ask Tidy to do something with ${folderName}`}
+          placeholder={ready ? "Try: rename my screenshots by date" : `Ask TidyAI to do something with ${folderName}`}
           disabled={!ready || busy}
           aria-describedby="request-note"
           autoComplete="off"

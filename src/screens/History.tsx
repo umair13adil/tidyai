@@ -77,7 +77,7 @@ export function History() {
       <div>
         <h1 className="h1">History</h1>
         <p className="muted" style={{ marginTop: 4 }}>
-          Every request and every change Tidy makes is recorded here. Undo puts files back where they were.
+          Every request and every change TidyAI makes is recorded here. Undo puts files back where they were.
         </p>
       </div>
       {error && (
@@ -89,7 +89,7 @@ export function History() {
       {runs && runs.length === 0 && (
         <div className="card empty">
           <p className="h2">Nothing here yet</p>
-          <p className="small">When you apply a plan or ask Tidy something, it shows up here with each step it took.</p>
+          <p className="small">When you apply a plan or ask TidyAI something, it shows up here with each step it took.</p>
         </div>
       )}
       {[
@@ -165,7 +165,7 @@ function RunRow({ run, today, expanded, onToggle, onUndo, undoing }: RowProps) {
       {expanded && (
         <div className="run-detail">
           {run.trace.length > 0 && (
-            <ol className="trace" aria-label="What Tidy did">
+            <ol className="trace" aria-label="What TidyAI did">
               {run.trace.map((t, i) => (
                 <li key={i}>
                   <span className="trace-label">{t.label}</span>

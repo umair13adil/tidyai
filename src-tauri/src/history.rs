@@ -46,7 +46,7 @@ pub struct RunMeta {
     pub started_at: u64,
     pub finished_at: Option<u64>,
     pub undone_at: Option<u64>,
-    /// The text the user typed, for runs that came from Ask Tidy.
+    /// The text the user typed, for runs that came from Ask TidyAI.
     pub request: Option<String>,
     pub status: RunStatus,
     pub moved: u64,
@@ -316,7 +316,7 @@ impl Store {
         })
     }
 
-    /// Put files back, newest step first. Folders Tidy created are left in place.
+    /// Put files back, newest step first. Folders TidyAI created are left in place.
     ///
     /// The run only counts as undone once nothing is left to put back. If a file
     /// can't be restored now (it is open, or its old name is taken), the reason is
@@ -409,7 +409,7 @@ impl Store {
                     } else {
                         StepState::Skipped
                     };
-                    let error = (!ran).then(|| "Tidy closed before this step".to_string());
+                    let error = (!ran).then(|| "TidyAI closed before this step".to_string());
                     self.append(
                         &id,
                         &StepLine {
@@ -431,7 +431,7 @@ impl Store {
             meta.finished_at = Some(now());
             meta.trace.push(trace(
                 "Interrupted",
-                format!("Tidy closed during this run. {} done", meta.moved),
+                format!("TidyAI closed during this run. {} done", meta.moved),
             ));
             self.write_meta(&meta)?;
         }
