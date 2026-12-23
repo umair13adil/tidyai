@@ -814,6 +814,19 @@ a:hover {
   text-overflow: ellipsis;
 }
 
+.naming-style {
+  gap: 10px 20px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 12px 20px;
+}
+
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .choice {
   display: flex;
   align-items: center;

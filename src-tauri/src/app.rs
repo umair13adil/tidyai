@@ -2,12 +2,14 @@
 
 use crate::{
     ai::{self, Ai},
+    content,
     history::{self, RunMeta, RunResult, RunStatus, RunView, Store, UndoResult, trace},
     llm,
     memory::Memory,
+    naming::{self, Facts, Style},
     policy::{self, Policy},
     settings::Settings,
-    skills::{self, Built, FolderSnapshot, Skill, Suggestion},
+    skills::{self, Built, FileInfo, FolderSnapshot, Skill, Suggestion},
 };
 use serde::Serialize;
 use std::{
@@ -38,6 +40,8 @@ struct Pending {
     folder: PathBuf,
     request: Option<String>,
     trace: Vec<history::TraceEntry>,
+    /// What the model found in each document, to change the style of the names.
+    named: Named,
 }
 
 pub struct AppState {
@@ -306,7 +310,7 @@ pub fn clear_memory(state: State<'_, AppState>) -> CmdResult<MemoryView> {
 #[serde(rename_all = "camelCase")]
 pub struct PlanPreview {
     id: String,
-    /// The task was picked by the AI model from a typed request.
+    /// The AI model picked the task or read the files.
     from_ai: bool,
     /// What to start with when a new name is taken: the last choice.
     skip_clashes: bool,
@@ -320,12 +324,13 @@ fn store_plan(
     built: Built,
     request: Option<String>,
     trace: Vec<history::TraceEntry>,
+    named: Named,
 ) -> CmdResult<PlanPreview> {
     state.policy().check_plan(&built.plan).map_err(err)?;
     let id = format!("plan-{}", history::now_nanos());
     let preview = PlanPreview {
         id: id.clone(),
-        from_ai: request.is_some(),
+        from_ai: request.is_some() || built.skill == Skill::RenameByContent,
         skip_clashes: state.settings.lock().unwrap().skip_clashes,
         built: built.clone(),
     };
@@ -341,6 +346,7 @@ fn store_plan(
             folder,
             request,
             trace,
+            named,
         },
     );
     Ok(preview)
@@ -374,18 +380,14 @@ fn planned_trace(built: &Built) -> history::TraceEntry {
 
 #[tauri::command]
 pub async fn preview_suggestion(
+    app: AppHandle,
     state: State<'_, AppState>,
     path: String,
     skill: Skill,
 ) -> CmdResult<PlanPreview> {
     let dir = state.allowed_folder(&path)?;
-    let d = dir.clone();
-    let built = tauri::async_runtime::spawn_blocking(move || skills::build_for(&d, skill))
-        .await
-        .map_err(err)?
-        .map_err(err)?;
-    let t = vec![trace("Suggestion", skill.label()), planned_trace(&built)];
-    store_plan(&state, dir, built, None, t)
+    let t = vec![trace("Suggestion", skill.label())];
+    build_plan(&app, dir, skill, None, t).await
 }
 
 #[tauri::command]
@@ -427,13 +429,158 @@ pub async fn preview_request(
             raw.trim()
         ),
     ));
-    let d = dir.clone();
-    let built = tauri::async_runtime::spawn_blocking(move || skills::build_for(&d, skill))
-        .await
-        .map_err(err)?
-        .map_err(err)?;
+    build_plan(&app, dir, skill, Some(request), t).await
+}
+
+/// Turns a skill into a plan, checks it and keeps it for the preview.
+async fn build_plan(
+    app: &AppHandle,
+    dir: PathBuf,
+    skill: Skill,
+    request: Option<String>,
+    mut t: Vec<history::TraceEntry>,
+) -> CmdResult<PlanPreview> {
+    let (built, named) = if skill == Skill::RenameByContent {
+        let (built, named, read) = name_documents(app, &dir).await?;
+        t.push(read);
+        (built, named)
+    } else {
+        let d = dir.clone();
+        let built = tauri::async_runtime::spawn_blocking(move || skills::build_for(&d, skill))
+            .await
+            .map_err(err)?
+            .map_err(err)?;
+        (built, Vec::new())
+    };
     t.push(planned_trace(&built));
-    store_plan(&state, dir, built, Some(request), t)
+    store_plan(&app.state::<AppState>(), dir, built, request, t, named)
+}
+
+/// Reading a document takes seconds, so one plan covers at most this many.
+const MAX_DOCUMENTS: usize = 25;
+
+#[derive(Clone, Serialize)]
+struct ReadingProgress<'a> {
+    done: usize,
+    total: usize,
+    name: &'a str,
+}
+
+type Named = Vec<(FileInfo, Facts)>;
+
+/// Reads each document, asks the model what it is and checks the answer against
+/// the text. Stopping keeps what was read so far.
+async fn name_documents(
+    app: &AppHandle,
+    dir: &Path,
+) -> CmdResult<(Built, Named, history::TraceEntry)> {
+    let state = app.state::<AppState>();
+    let files = skills::list_files(dir).map_err(err)?;
+    let mut docs = skills::documents(&files);
+    if docs.is_empty() {
+        return Err(format!(
+            "There are no documents to read in {}. TidyAI reads PDFs{}.",
+            skills::folder_name(dir),
+            if cfg!(windows) { " and scans" } else { "" }
+        ));
+    }
+    let waiting = docs.len().saturating_sub(MAX_DOCUMENTS);
+    docs.truncate(MAX_DOCUMENTS);
+    let total = docs.len();
+    let mut named = Vec::new();
+    let mut unknown = 0;
+    let mut stopped = false;
+    state.stop_run.store(false, Ordering::Relaxed);
+    for (done, doc) in docs.into_iter().enumerate() {
+        if state.stop_run.load(Ordering::Relaxed) {
+            stopped = true;
+            break;
+        }
+        let name = doc.name.as_str();
+        let _ = app.emit("reading-progress", ReadingProgress { done, total, name });
+        let path = doc.path.clone();
+        let text = tauri::async_runtime::spawn_blocking(move || content::read(&path))
+            .await
+            .map_err(err)?;
+        let facts = match &text {
+            Some(text) => {
+                let form = ai::ask(
+                    app,
+                    |server| async move { llm::fill_form(&server, text).await },
+                )
+                .await?;
+                naming::verify(&form, text)
+            }
+            None => None,
+        };
+        match facts {
+            Some(f) => named.push((doc, f)),
+            None => unknown += 1,
+        }
+    }
+    let read = named.len() + unknown;
+    let style = state.settings.lock().unwrap().naming;
+    let style = style.unwrap_or_else(|| Style::like(files.iter().map(|f| f.name.as_str())));
+    let mut built = skills::build_names(dir, &files, &named, style);
+    let mut notes = Vec::new();
+    if unknown > 0 {
+        notes.push(format!(
+            "TidyAI couldn't name {unknown} of the {read} documents it read. They stay as they are."
+        ));
+    }
+    if stopped {
+        notes.push("You stopped it early.".into());
+    } else if waiting > 0 {
+        notes.push(format!(
+            "{} more documents are waiting. Run this again after applying.",
+            skills::thousands(waiting as u64)
+        ));
+    }
+    if built.moves == 0 {
+        return Err(if stopped {
+            "Stopped. Nothing was changed.".into()
+        } else {
+            format!(
+                "Read {read} documents and found no better names. {}",
+                notes.join(" ")
+            )
+        });
+    }
+    built.note = (!notes.is_empty()).then(|| notes.join(" "));
+    built.naming = Some(style);
+    let t = trace(
+        "Read",
+        format!(
+            "{read} documents on this computer, found names for {}",
+            named.len()
+        ),
+    );
+    Ok((built, named, t))
+}
+
+/// Builds the same names in another style, and remembers it for next time.
+#[tauri::command]
+pub fn restyle_names(
+    state: State<'_, AppState>,
+    plan_id: String,
+    style: Style,
+) -> CmdResult<PlanPreview> {
+    let old = state
+        .plans
+        .lock()
+        .unwrap()
+        .remove(&plan_id)
+        .ok_or("That preview has expired. Open it again.")?;
+    {
+        let mut s = state.settings.lock().unwrap();
+        s.naming = Some(style);
+        let _ = state.save_settings(&s);
+    }
+    let files = skills::list_files(&old.folder).map_err(err)?;
+    let mut built = skills::build_names(&old.folder, &files, &old.named, style);
+    built.note = old.built.note;
+    built.naming = Some(style);
+    store_plan(&state, old.folder, built, old.request, old.trace, old.named)
 }
 
 /// A short, content-free description of the folder for the model.
@@ -476,6 +623,12 @@ fn run_title(b: &Built) -> String {
         Skill::GroupByMonth => format!("Grouped {} by month", b.folder_name),
         Skill::RenameScreenshots => {
             format!("Renamed {} screenshots by date", skills::thousands(b.moves))
+        }
+        Skill::RenameByContent => {
+            format!(
+                "Renamed {} documents by content",
+                skills::thousands(b.moves)
+            )
         }
         Skill::LargestFiles => format!("Found the largest files in {}", b.folder_name),
         Skill::OldestFiles => format!("Found the oldest files in {}", b.folder_name),

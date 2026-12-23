@@ -3,7 +3,10 @@
 //! so they work while the model is still downloading; the model only picks which
 //! skill fits a typed request (see [`crate::llm`]).
 
-use crate::agent::{Plan, Step};
+use crate::{
+    agent::{Plan, Step},
+    content, naming,
+};
 use chrono::{DateTime, Datelike, Local};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -19,17 +22,20 @@ pub enum Skill {
     SortByType,
     GroupByMonth,
     RenameScreenshots,
+    /// Needs the AI model, so its plan is built by `build_names`.
+    RenameByContent,
     LargestFiles,
     OldestFiles,
 }
 
 impl Skill {
-    pub const ALL: [Skill; 5] = [
+    pub const ALL: [Skill; 6] = [
         Skill::SortByType,
         Skill::GroupByMonth,
         Skill::LargestFiles,
         Skill::OldestFiles,
         Skill::RenameScreenshots,
+        Skill::RenameByContent,
     ];
 
     pub fn label(self) -> &'static str {
@@ -37,6 +43,7 @@ impl Skill {
             Skill::SortByType => "Sort by file type",
             Skill::GroupByMonth => "Group by month",
             Skill::RenameScreenshots => "Rename screenshots by date",
+            Skill::RenameByContent => "Rename documents by content",
             Skill::LargestFiles => "Largest files",
             Skill::OldestFiles => "Oldest files",
         }
@@ -315,7 +322,7 @@ pub struct Suggestion {
     pub habit: bool,
 }
 
-/// Up to three suggestions that would actually do something in this folder. The
+/// Up to six suggestions that would actually do something in this folder. The
 /// user's `habits` come first.
 pub fn suggestions(dir: &Path, habits: &[Skill]) -> io::Result<Vec<Suggestion>> {
     let files = list_files(dir)?;
@@ -340,6 +347,23 @@ pub fn suggestions(dir: &Path, habits: &[Skill]) -> io::Result<Vec<Suggestion>> 
             id: Skill::RenameScreenshots,
             title: "Rename screenshots by date".into(),
             detail: format!("{} screenshots", thousands(shots)),
+            read_only: false,
+            habit: false,
+        });
+    }
+    let unclear = documents(&files)
+        .iter()
+        .filter(|f| naming::unclear(&f.name))
+        .count() as u64;
+    if unclear > 0 {
+        out.push(Suggestion {
+            id: Skill::RenameByContent,
+            title: "Rename documents by content".into(),
+            detail: format!(
+                "{} with unclear {} · uses the AI model",
+                thousands(unclear),
+                if unclear == 1 { "name" } else { "names" }
+            ),
             read_only: false,
             habit: false,
         });
@@ -388,7 +412,7 @@ pub fn suggestions(dir: &Path, habits: &[Skill]) -> io::Result<Vec<Suggestion>> 
             .position(|h| *h == s.id)
             .unwrap_or(habits.len())
     });
-    out.truncate(3);
+    out.truncate(6);
     Ok(out)
 }
 
@@ -440,6 +464,12 @@ pub struct Built {
     pub groups: Vec<PlanGroup>,
     #[serde(skip)]
     pub plan: Plan,
+    /// Something the user should know about files that are not in the plan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// The style of the new names, when the user can change it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub naming: Option<naming::Style>,
 }
 
 pub fn build_for(dir: &Path, skill: Skill) -> io::Result<Built> {
@@ -471,6 +501,8 @@ fn build(dir: &Path, skill: Skill, files: &[FileInfo]) -> Built {
             summary: String::new(),
             steps: Vec::new(),
         },
+        note: None,
+        naming: None,
     };
 
     match skill {
@@ -562,6 +594,7 @@ fn build(dir: &Path, skill: Skill, files: &[FileInfo]) -> Built {
                 steps: planner.steps,
             };
         }
+        Skill::RenameByContent => {}
         Skill::RenameScreenshots => {
             let mut planner = Planner::new(dir);
             let mut items = Vec::new();
@@ -607,6 +640,63 @@ fn build(dir: &Path, skill: Skill, files: &[FileInfo]) -> Built {
             };
         }
     }
+    built
+}
+
+/// Documents to name by content, unclear names first. If all names are clear, the
+/// user asked for it, so all documents count.
+pub fn documents(files: &[FileInfo]) -> Vec<FileInfo> {
+    let docs = files.iter().filter(|f| content::readable(&f.name));
+    let (unclear, clear): (Vec<_>, Vec<_>) = docs.cloned().partition(|f| naming::unclear(&f.name));
+    if unclear.is_empty() { clear } else { unclear }
+}
+
+/// A rename plan from what the AI model found in each document.
+pub fn build_names(
+    dir: &Path,
+    files: &[FileInfo],
+    named: &[(FileInfo, naming::Facts)],
+    style: naming::Style,
+) -> Built {
+    let mut built = build(dir, Skill::RenameByContent, files);
+    let mut planner = Planner::new(dir);
+    let mut items = Vec::new();
+    for (f, facts) in named {
+        let ext = Path::new(&f.name)
+            .extension()
+            .map(|e| e.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let wanted = naming::file_name(facts, style, &ext);
+        if wanted == f.name {
+            continue;
+        }
+        let target = planner.free_name(dir, &wanted);
+        let new_name = target.file_name().unwrap().to_string_lossy().to_string();
+        items.push(Item {
+            step: Some(planner.steps.len()),
+            clash: new_name != wanted,
+            name: new_name.clone(),
+            note: Some(format!("was {}", f.name)),
+        });
+        planner.steps.push(Step::Rename {
+            path: f.path.clone(),
+            new_name,
+        });
+    }
+    built.moves = planner.moves();
+    built.unchanged = files.len() as u64 - built.moves;
+    built.title = format!("Rename documents in {} by content", built.folder_name);
+    if !items.is_empty() {
+        built.groups.push(PlanGroup {
+            folder: "Documents".into(),
+            count: items.len() as u64,
+            items,
+        });
+    }
+    built.plan = Plan {
+        summary: built.title.clone(),
+        steps: planner.steps,
+    };
     built
 }
 

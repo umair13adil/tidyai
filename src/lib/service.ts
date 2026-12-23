@@ -17,6 +17,7 @@ import type {
   ModelInfo,
   ModelLibrary,
   ModelStatus,
+  NamingStyle,
   PlanPreview,
   RunResult,
   Settings,
@@ -56,6 +57,8 @@ export const tidy = {
   suggestions: (path: string) => invoke<Suggestion[]>("suggestions", { path }),
   previewSuggestion: (path: string, skill: SuggestionId) => invoke<PlanPreview>("preview_suggestion", { path, skill }),
   previewRequest: (path: string, request: string) => invoke<PlanPreview>("preview_request", { path, request }),
+  /** The same new names in another style. Replaces the plan. */
+  restyleNames: (planId: string, style: NamingStyle) => invoke<PlanPreview>("restyle_names", { planId, style }),
   /** Saves a read-only result (largest or oldest files) to History. */
   recordView: (planId: string) => invoke<void>("record_view", { planId }),
   /**

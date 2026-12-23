@@ -89,7 +89,7 @@ export default function App() {
       </main>
     );
   } else if (home.kind === "preview") {
-    content = <Preview plan={home.plan} onCancel={() => setHome({ kind: "snapshot" })} onApplied={(result) => setHome({ kind: "done", result })} />;
+    content = <Preview plan={home.plan} onCancel={() => setHome({ kind: "snapshot" })} onApplied={(result) => setHome({ kind: "done", result })} onRestyled={(plan) => setHome({ kind: "preview", plan })} />;
   } else if (home.kind === "done") {
     content = (
       <Done

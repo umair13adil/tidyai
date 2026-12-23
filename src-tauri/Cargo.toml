@@ -32,9 +32,22 @@ sha2 = "0.11.3"
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-single-instance = "2"
 getrandom = "0.3"
+pdf-extract = "0.12"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
 
+[dev-dependencies]
+tokio = { version = "1.54.2", features = ["macros", "rt"] }
+
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Data_Pdf",
+    "Foundation_Collections",
+    "Globalization",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage_Streams",
+    "Win32_System_WinRT",
+] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
