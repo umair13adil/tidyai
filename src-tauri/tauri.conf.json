@@ -39,6 +39,11 @@
     "homepage": "https://github.com/umair13adil/tidyai",
     "license": "Apache-2.0",
     "category": "Utility",
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/installer-hooks.nsh"
+      }
+    },
     "shortDescription": "Organize files with AI that runs on your PC"
   }
 }

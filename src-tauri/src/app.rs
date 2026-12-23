@@ -54,6 +54,8 @@ pub struct AppState {
     store: Store,
     /// Held while files are being changed, so an undo never overlaps a run.
     changing: Arc<Mutex<()>>,
+    /// The folder TidyAI was opened with, until the window asks for it.
+    opened: Mutex<Option<PathBuf>>,
     /// Set to stop the run in progress after its current step.
     stop_run: Arc<AtomicBool>,
 }
@@ -77,6 +79,7 @@ impl AppState {
             plans: Mutex::default(),
             store,
             changing: Arc::default(),
+            opened: Mutex::default(),
             stop_run: Arc::default(),
             paths,
         }
@@ -205,6 +208,30 @@ pub fn suggested_folders(app: AppHandle) -> Vec<SuggestedFolder> {
         })
     })
     .collect()
+}
+
+/// The folder named on the command line, as File Explorer's "Open in TidyAI" does.
+fn folder_in_args(args: &[String], cwd: &Path) -> Option<PathBuf> {
+    let folder = cwd.join(args.get(1)?);
+    folder.is_dir().then_some(folder)
+}
+
+/// Remember that folder and tell the window. The window adds it the same way as a
+/// folder chosen by hand, so the same rules apply.
+pub fn open_from_args(app: &tauri::AppHandle, args: &[String], cwd: &Path) {
+    // A second launch can arrive before setup has finished.
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    if let Some(folder) = folder_in_args(args, cwd) {
+        *state.opened.lock().unwrap() = Some(folder);
+        let _ = app.emit("folder-opened", ());
+    }
+}
+
+#[tauri::command]
+pub fn take_opened_folder(state: State<'_, AppState>) -> Option<PathBuf> {
+    state.opened.lock().unwrap().take()
 }
 
 #[tauri::command]
@@ -372,10 +399,13 @@ fn planned_trace(built: &Built) -> history::TraceEntry {
         trace(
             "Planned",
             format!(
-                "{} changes{}, checked against TidyAI's folder rules",
-                skills::thousands(built.moves),
+                "{}{}, checked against TidyAI's folder rules",
+                skills::count_of(built.moves, "change"),
                 if built.new_folders > 0 {
-                    format!(" into {} new folders", built.new_folders)
+                    format!(
+                        " into {}",
+                        skills::count_of(built.new_folders, "new folder")
+                    )
                 } else {
                     String::new()
                 }

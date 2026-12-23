@@ -4,6 +4,7 @@ import { MemoryCard } from "../components/MemoryCard";
 import { ModelLibrary } from "../components/ModelLibrary";
 import { ModelPicker } from "../components/ModelPicker";
 import { ModelStatusPanel } from "../components/ModelStatus";
+import { shortcutList } from "../lib/shortcuts";
 import { chooseFolder, chooseModelFile, errorText, formatBytes, PRIVACY_URL, reportUrl, tidy, useModelStatus } from "../lib/service";
 import type { FoundModel, ModelInfo, Settings as SettingsData } from "../lib/types";
 
@@ -122,6 +123,18 @@ export function Settings({ onFoldersChanged }: { onFoldersChanged: () => void })
           </section>
 
           <MemoryCard />
+
+          <section className="card section" aria-labelledby="keys-title">
+            <h2 id="keys-title" className="h2">
+              Keyboard shortcuts
+            </h2>
+            {shortcutList.map((s) => (
+              <div key={s.keys} className="srow">
+                <span className="spacer">{s.does}</span>
+                <kbd>{s.keys}</kbd>
+              </div>
+            ))}
+          </section>
 
           <section className="card section" aria-labelledby="privacy-title">
             <div>

@@ -8,8 +8,9 @@ const folderIcons: Record<string, IconName> = { downloads: "download", desktop: 
 const iconFor = (name: string): IconName => folderIcons[name.toLowerCase()] ?? "folder";
 const isMac = /Mac/i.test(navigator.userAgent);
 
-/** Second first-run step: one folder, asked for at the moment it is needed. */
-export function PickFolder({ onPicked }: { onPicked: (path: string) => void }) {
+/** Second first-run step: one folder, asked for at the moment it is needed. Later it
+    adds another folder, and `onCancel` goes back. */
+export function PickFolder({ onPicked, onCancel }: { onPicked: (path: string) => void; onCancel?: () => void }) {
   const [folders, setFolders] = useState<SuggestedFolder[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [explainer, setExplainer] = useState(false);
@@ -59,9 +60,9 @@ export function PickFolder({ onPicked }: { onPicked: (path: string) => void }) {
         TidyAI
       </div>
       <div className="stack" style={{ gap: 8, paddingTop: 24 }}>
-        <h1 className="h1">Which folder should TidyAI look at first?</h1>
+        <h1 className="h1">{onCancel ? "Add a folder" : "Which folder should TidyAI look at first?"}</h1>
         <p className="muted" style={{ fontSize: 16 }}>
-          Pick one. You can add more folders later in Settings.
+          Pick one, or drop a folder on this window. You can add more later.
         </p>
       </div>
       <div className="grid-3" style={{ gap: 16 }} role="group" aria-label="Folders">
@@ -89,6 +90,11 @@ export function PickFolder({ onPicked }: { onPicked: (path: string) => void }) {
           <Icon name="folder" />
           Choose another folder…
         </button>
+        {onCancel && (
+          <button type="button" className="btn" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
       </div>
       {error && (
         <p className="error-text" role="alert">

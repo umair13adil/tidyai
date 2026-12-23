@@ -19,7 +19,7 @@ pub mod settings;
 pub mod skills;
 pub mod tools;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{Manager, RunEvent};
 
 /// Summarize the top level of a folder the user picked.
@@ -79,7 +79,8 @@ pub fn run() {
     tauri::Builder::default()
         // Must come first. A second launch shows the window that is already open,
         // so two copies never change files at the same time.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            app::open_from_args(app, &args, Path::new(&cwd));
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
@@ -105,6 +106,14 @@ pub fn run() {
             };
             tauri_app.manage(app::AppState::new(paths));
             tauri_app.manage(report::commands::ReportState::default());
+            let args: Vec<String> = std::env::args_os()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            app::open_from_args(
+                tauri_app.handle(),
+                &args,
+                &std::env::current_dir().unwrap_or_default(),
+            );
             ai::watch_idle(tauri_app.handle().clone());
             Ok(())
         })
@@ -129,6 +138,7 @@ pub fn run() {
             app::clear_memory,
             app::suggested_folders,
             app::add_folder,
+            app::take_opened_folder,
             app::scan_folder,
             app::suggestions,
             app::preview_suggestion,

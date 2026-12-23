@@ -33,6 +33,8 @@ jobs:
       - run: ./scripts/fetch-llama-server.ps1
       - run: pnpm notices
       - run: pnpm bundle --bundles nsis
+      - name: Install with the installer, open a folder and uninstall
+        run: ./scripts/smoke-test-installer.ps1
       - run: ./scripts/build-msix.ps1
       - name: Install the package and check that it starts
         run: ./scripts/smoke-test-msix.ps1

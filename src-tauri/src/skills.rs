@@ -328,6 +328,11 @@ pub struct Suggestion {
     pub habit: bool,
 }
 
+/// "1 file", "1,204 files".
+pub fn count_of(n: u64, noun: &str) -> String {
+    format!("{} {noun}{}", thousands(n), if n == 1 { "" } else { "s" })
+}
+
 /// Up to six suggestions that would actually do something in this folder. The
 /// user's `habits` come first.
 pub fn suggestions(dir: &Path, habits: &[Skill]) -> io::Result<Vec<Suggestion>> {
@@ -339,9 +344,9 @@ pub fn suggestions(dir: &Path, habits: &[Skill]) -> io::Result<Vec<Suggestion>> 
             id: Skill::SortByType,
             title: "Sort by file type".into(),
             detail: format!(
-                "{} files into {} folders",
-                thousands(sort.moves),
-                sort.groups.len()
+                "{} into {}",
+                count_of(sort.moves, "file"),
+                count_of(sort.groups.len() as u64, "folder")
             ),
             read_only: false,
             habit: false,
