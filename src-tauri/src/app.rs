@@ -2,16 +2,16 @@
 
 use crate::{
     download::{self, Outcome},
-    history::{self, RunMeta, RunResult, RunStatus, RunView, Store, trace},
+    history::{self, RunMeta, RunResult, RunStatus, RunView, Store, UndoResult, trace},
     llm::{self, server},
     models::{self, CatalogModel, FoundModel},
-    policy::Policy,
+    policy::{self, Policy},
     settings::Settings,
     skills::{self, Built, FolderSnapshot, Skill, Suggestion},
 };
 use serde::Serialize;
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -45,9 +45,13 @@ pub struct AppState {
     settings: Mutex<Settings>,
     status: Mutex<ModelStatus>,
     server: Mutex<Option<server::Server>>,
-    plans: Mutex<HashMap<String, Pending>>,
+    plans: Mutex<BTreeMap<String, Pending>>,
     download_cancel: Mutex<Option<Arc<AtomicBool>>>,
     store: Store,
+    /// Held while files are being changed, so an undo never overlaps a run.
+    changing: Arc<Mutex<()>>,
+    /// Set to stop the run in progress after its current step.
+    stop_run: Arc<AtomicBool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -92,14 +96,18 @@ impl AppState {
             .unwrap_or(8_000_000_000);
         let settings = Settings::load(&paths.settings);
         let store = Store::new(paths.journal.clone());
+        let _ = store.recover();
+        let _ = store.prune(settings.history_days);
         Self {
             memory,
             settings: Mutex::new(settings),
             status: Mutex::new(ModelStatus::NotStarted),
             server: Mutex::new(None),
-            plans: Mutex::new(HashMap::new()),
+            plans: Mutex::default(),
             download_cancel: Mutex::new(None),
             store,
+            changing: Arc::default(),
+            stop_run: Arc::default(),
             paths,
         }
     }
@@ -109,7 +117,9 @@ impl AppState {
     }
 
     fn policy(&self) -> Policy {
-        Policy::new(self.settings.lock().unwrap().folders.clone())
+        let mut folders = self.settings.lock().unwrap().folders.clone();
+        folders.retain(|f| !policy::is_system_folder(f, &self.paths.home));
+        Policy::new(folders)
     }
 
     pub(crate) fn has_folder(&self, path: &Path) -> bool {
@@ -120,11 +130,22 @@ impl AppState {
     /// Only folders the user added in Tidy may be read or changed.
     fn allowed_folder(&self, path: &str) -> CmdResult<PathBuf> {
         let p = PathBuf::from(path);
+        self.refuse_system_folder(&p)?;
         if self.settings.lock().unwrap().folders.contains(&p) {
             Ok(p)
         } else {
             Err(format!("{path} isn't one of Tidy's folders. Add it first."))
         }
+    }
+
+    fn refuse_system_folder(&self, p: &Path) -> CmdResult<()> {
+        if policy::is_system_folder(p, &self.paths.home) {
+            return Err(format!(
+                "{} belongs to the system or to installed apps, so Tidy won't change it. Choose a folder with your own files.",
+                p.display()
+            ));
+        }
+        Ok(())
     }
 
     fn recommended(&self) -> CatalogModel {
@@ -535,6 +556,7 @@ pub fn add_folder(state: State<'_, AppState>, path: String) -> CmdResult<()> {
     if !p.is_absolute() || !p.is_dir() {
         return Err(format!("{path} isn't a folder."));
     }
+    state.refuse_system_folder(&p)?;
     let mut s = state.settings.lock().unwrap();
     if !s.folders.contains(&p) {
         s.folders.push(p);
@@ -584,7 +606,12 @@ fn store_plan(
         id: id.clone(),
         built: built.clone(),
     };
-    state.plans.lock().unwrap().insert(
+    let mut plans = state.plans.lock().unwrap();
+    // Ids sort by time. Large plans take memory, so only the latest few are kept.
+    while plans.len() >= 5 {
+        plans.pop_first();
+    }
+    plans.insert(
         id,
         Pending {
             built,
@@ -751,38 +778,77 @@ pub fn record_view(state: State<'_, AppState>, plan_id: String) -> CmdResult<()>
 }
 
 #[tauri::command]
-pub async fn apply_plan(state: State<'_, AppState>, plan_id: String) -> CmdResult<RunResult> {
+pub async fn apply_plan(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    plan_id: String,
+    excluded: HashSet<usize>,
+) -> CmdResult<RunResult> {
     let pending = state
         .plans
         .lock()
         .unwrap()
         .remove(&plan_id)
         .ok_or("That preview has expired. Open it again.")?;
+    let steps = skills::without(&pending.built.plan.steps, &excluded);
     let mut meta = meta_for(&pending);
-    meta.trace.push(trace("Approved", "You clicked Apply"));
+    let approved = match excluded.len() {
+        0 => "You clicked Apply".to_string(),
+        n => format!(
+            "You clicked Apply and left out {}",
+            skills::thousands(n as u64)
+        ),
+    };
+    meta.trace.push(trace("Approved", approved));
     let policy = state.policy();
     // Check again: settings may have changed since the preview.
     policy.check_plan(&pending.built.plan).map_err(err)?;
     let journal = state.paths.journal.clone();
+    let changing = state.changing.clone();
+    let stop = state.stop_run.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        Store::new(journal).apply(&policy, meta, &pending.built.plan.steps)
+        let _guard = changing.lock().unwrap();
+        stop.store(false, Ordering::Relaxed);
+        let total = steps.len();
+        let mut last = Instant::now();
+        Store::new(journal).apply(&policy, meta, &steps, |done| {
+            if last.elapsed() >= Duration::from_millis(100) {
+                last = Instant::now();
+                let _ = app.emit("run-progress", RunProgress { done, total });
+            }
+            !stop.load(Ordering::Relaxed)
+        })
     })
     .await
     .map_err(err)?
     .map_err(err)
 }
 
+#[derive(Clone, Serialize)]
+struct RunProgress {
+    done: usize,
+    total: usize,
+}
+
 #[tauri::command]
-pub async fn undo_run(state: State<'_, AppState>, run_id: String) -> CmdResult<u64> {
+pub fn stop_run(state: State<'_, AppState>) {
+    state.stop_run.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+pub async fn undo_run(state: State<'_, AppState>, run_id: String) -> CmdResult<UndoResult> {
     if run_id.contains(['/', '\\']) || run_id.contains("..") {
         return Err("Unknown run.".into());
     }
-    let policy = state.policy();
     let journal = state.paths.journal.clone();
-    tauri::async_runtime::spawn_blocking(move || Store::new(journal).undo(&policy, &run_id))
-        .await
-        .map_err(err)?
-        .map_err(err)
+    let changing = state.changing.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = changing.lock().unwrap();
+        Store::new(journal).undo(&run_id)
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)
 }
 
 #[tauri::command]
@@ -808,7 +874,6 @@ pub struct FolderView {
 #[serde(rename_all = "camelCase")]
 pub struct SettingsView {
     folders: Vec<FolderView>,
-    crash_reports: bool,
     history_days: u32,
     history_bytes: u64,
     version: String,
@@ -826,7 +891,6 @@ fn settings_view(app: &AppHandle, state: &AppState) -> SettingsView {
                 blocked: std::fs::read_dir(f).is_err(),
             })
             .collect(),
-        crash_reports: s.crash_reports,
         history_days: s.history_days,
         history_bytes: state.store.size_bytes(),
         version: app.package_info().version.to_string(),
@@ -853,16 +917,17 @@ pub fn remove_folder(
 }
 
 #[tauri::command]
-pub fn set_crash_reports(
+pub fn set_history_days(
     app: AppHandle,
     state: State<'_, AppState>,
-    on: bool,
+    days: u32,
 ) -> CmdResult<SettingsView> {
     {
         let mut s = state.settings.lock().unwrap();
-        s.crash_reports = on;
+        s.history_days = days;
         state.save_settings(&s)?;
     }
+    state.store.prune(days).map_err(err)?;
     Ok(settings_view(&app, &state))
 }
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
 import { suggestionIcons } from "../components/ui";
-import { countOf, errorText, tidy } from "../lib/service";
+import { countOf, errorText, tidy, undoProblem } from "../lib/service";
 import type { HistoryRun, HistoryStep } from "../lib/types";
 
 function startOfToday(): number {
@@ -58,7 +58,8 @@ export function History() {
     setUndoing(id);
     setError(null);
     try {
-      await tidy.undoRun(id);
+      const problem = undoProblem(await tidy.undoRun(id));
+      if (problem) setError(problem);
       await load();
     } catch (err) {
       setError(errorText(err));

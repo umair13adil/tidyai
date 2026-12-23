@@ -124,25 +124,7 @@ export function Settings({ onFoldersChanged }: { onFoldersChanged: () => void })
               <h2 id="privacy-title" className="h2">
                 Privacy
               </h2>
-              <p className="small">Tidy works offline. It only goes online to download the AI model.</p>
-            </div>
-            <div className="srow">
-              <div className="spacer">
-                <div className="label" id="crash-label">
-                  Send crash reports
-                </div>
-                <div className="sub">{data.crashReports ? "On" : "Off"}. No file names or contents are ever included.</div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                className="switch"
-                aria-checked={data.crashReports}
-                aria-labelledby="crash-label"
-                onClick={async () => setData(await tidy.setCrashReports(!data.crashReports))}
-              >
-                <span />
-              </button>
+              <p className="small">Tidy works offline. It only goes online to download the AI model. Your files, requests and history stay on this computer.</p>
             </div>
           </section>
         </div>
@@ -230,12 +212,27 @@ export function Settings({ onFoldersChanged }: { onFoldersChanged: () => void })
               <h2 id="history-title" className="h2">
                 History
               </h2>
-              <p className="small">Kept on this computer so you can undo.</p>
+              <p className="small">Kept on this computer so you can undo. Older runs are removed and can’t be undone.</p>
             </div>
             <dl style={{ margin: 0 }}>
               <div className="kv">
-                <dt>Keep history for</dt>
-                <dd>{data.historyDays} days</dd>
+                <dt id="keep-label">Keep history for</dt>
+                <dd>
+                  <select
+                    className="select"
+                    aria-labelledby="keep-label"
+                    value={data.historyDays}
+                    onChange={(e) => {
+                      const days = Number(e.currentTarget.value);
+                      void act(async () => setData(await tidy.setHistoryDays(days)));
+                    }}
+                  >
+                    <option value={30}>30 days</option>
+                    <option value={90}>90 days</option>
+                    <option value={365}>1 year</option>
+                    <option value={0}>Always</option>
+                  </select>
+                </dd>
               </div>
               <div className="kv">
                 <dt>Space used</dt>

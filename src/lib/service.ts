@@ -22,6 +22,7 @@ import type {
   SuggestedFolder,
   Suggestion,
   SuggestionId,
+  UndoResult,
 } from "./types";
 
 export const tidy = {
@@ -44,8 +45,10 @@ export const tidy = {
   previewRequest: (path: string, request: string) => invoke<PlanPreview>("preview_request", { path, request }),
   /** Saves a read-only result (largest or oldest files) to History. */
   recordView: (planId: string) => invoke<void>("record_view", { planId }),
-  applyPlan: (planId: string) => invoke<RunResult>("apply_plan", { planId }),
-  undoRun: (runId: string) => invoke<number>("undo_run", { runId }),
+  /** Applies a previewed plan, except the changes whose `step` is in `excluded`. */
+  applyPlan: (planId: string, excluded: number[]) => invoke<RunResult>("apply_plan", { planId, excluded }),
+  stopRun: () => invoke<void>("stop_run"),
+  undoRun: (runId: string) => invoke<UndoResult>("undo_run", { runId }),
   history: () => invoke<HistoryRun[]>("history"),
 
   reportStatus: () => invoke<ReportStatus>("report_status"),
@@ -60,7 +63,7 @@ export const tidy = {
 
   settings: () => invoke<Settings>("settings"),
   removeFolder: (path: string) => invoke<Settings>("remove_folder", { path }),
-  setCrashReports: (on: boolean) => invoke<Settings>("set_crash_reports", { on }),
+  setHistoryDays: (days: number) => invoke<Settings>("set_history_days", { days }),
   clearHistory: () => invoke<Settings>("clear_history"),
 };
 
@@ -158,6 +161,12 @@ export function formatTimeLeft(seconds: number | null): string {
   if (seconds < 60) return "less than a minute left";
   const minutes = Math.round(seconds / 60);
   return `about ${minutes} minute${minutes === 1 ? "" : "s"} left`;
+}
+
+/** What to tell the user when Undo could not put everything back. Null if it did. */
+export function undoProblem(r: UndoResult): string | null {
+  if (r.failed === 0) return null;
+  return `${countOf(r.restored, "file")} put back. ${countOf(r.failed, "file")} couldn’t be put back, because ${r.failed === 1 ? "it is" : "they are"} open, missing, or the old name is taken. History shows which. You can try Undo again.`;
 }
 
 /** "Qwen3 4B · Q4_K_M · 2.5 GB" */

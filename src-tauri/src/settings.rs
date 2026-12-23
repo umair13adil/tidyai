@@ -13,7 +13,7 @@ pub struct Settings {
     pub folders: Vec<PathBuf>,
     /// The GGUF model file Tidy runs, once one is chosen or downloaded.
     pub model_path: Option<PathBuf>,
-    pub crash_reports: bool,
+    /// How long to keep the records Undo needs. Zero keeps them forever.
     pub history_days: u32,
 }
 
@@ -22,7 +22,6 @@ impl Default for Settings {
         Self {
             folders: Vec::new(),
             model_path: None,
-            crash_reports: false,
             history_days: 90,
         }
     }
@@ -63,6 +62,5 @@ mod tests {
         let loaded = Settings::load(&file);
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(loaded.folders, vec![PathBuf::from("/tmp/y")]);
-        assert!(!loaded.crash_reports);
     }
 }

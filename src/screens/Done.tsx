@@ -2,7 +2,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import { RequestBox, SuggestionCard } from "../components/ui";
-import { countOf, errorText, tidy } from "../lib/service";
+import { countOf, errorText, tidy, undoProblem } from "../lib/service";
 import type { PlanPreview, RunResult, Suggestion } from "../lib/types";
 
 interface Props {
@@ -34,8 +34,9 @@ export function Done({ result, folder, onPreview, onHistory }: Props) {
     setUndoing(true);
     setError(null);
     try {
-      await tidy.undoRun(result.runId);
-      setUndone(true);
+      const problem = undoProblem(await tidy.undoRun(result.runId));
+      if (problem) setError(problem);
+      else setUndone(true);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -62,11 +63,11 @@ export function Done({ result, folder, onPreview, onHistory }: Props) {
         <h1 className="h1" style={{ fontSize: 28, outline: "none" }} ref={headingRef} tabIndex={-1}>
           {undone
             ? "Undone. Files are back where they were."
-            : `${verb} ${countOf(result.moved, "file")}${result.newFolders > 0 ? ` into ${countOf(result.newFolders, "folder")}` : ""}.`}
+            : `${result.stopped ? "Stopped. " : ""}${verb} ${countOf(result.moved, "file")}${result.newFolders > 0 ? ` into ${countOf(result.newFolders, "folder")}` : ""}.`}
         </h1>
         {!undone && result.skippedInUse > 0 && (
           <p className="muted">
-            {result.skippedInUse} files couldn’t be moved and were left where they were. History shows why.
+            {countOf(result.skippedInUse, "file")} couldn’t be changed and {result.skippedInUse === 1 ? "was" : "were"} left as {result.skippedInUse === 1 ? "it was" : "they were"}. History shows why.
           </p>
         )}
         {error && (

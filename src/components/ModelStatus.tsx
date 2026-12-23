@@ -25,7 +25,7 @@ export function SidebarModelCard() {
           <div>
             <div style={{ fontWeight: 600 }}>AI model ready</div>
             <div className="muted" style={{ fontSize: 12 }}>
-              {info ? `${info.name.replace(" Instruct", "")} · ${info.backend.startsWith("GPU") ? "on GPU" : "on CPU"}` : ""}
+              {info?.name.replace(" Instruct", "")}
             </div>
           </div>
         </div>
@@ -108,7 +108,7 @@ export function ModelStatusPanel() {
         tagClass: "",
         icon: "download",
         title: "Downloading the AI model",
-        text: `${formatBytes(status.downloadedBytes)} of ${formatBytes(status.totalBytes)} · ${status.paused ? "paused" : formatTimeLeft(status.secondsLeft)}. Resumes on its own if the connection drops.`,
+        text: `${formatBytes(status.downloadedBytes)} of ${formatBytes(status.totalBytes)} · ${status.paused ? "paused" : formatTimeLeft(status.secondsLeft)}. If the connection drops, Tidy continues from where it stopped when you try again.`,
       };
       extra = (
         <div className="row">
