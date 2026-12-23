@@ -83,17 +83,13 @@ pub struct AdvisedAction {
     pub reason: String,
 }
 
-/// The longest texts in [`Advice`]. The model is cut off there.
-pub const MAX_OVERVIEW: usize = 240;
-pub const MAX_REASON: usize = 180;
-
 /// Only the skills in `choices` can be named.
 fn advice_schema(choices: &[Skill]) -> serde_json::Value {
     let ids: Vec<&str> = choices.iter().map(|s| s.id()).collect();
     json!({
         "type": "object",
         "properties": {
-            "overview": { "type": "string", "maxLength": MAX_OVERVIEW },
+            "overview": { "type": "string", "maxLength": 240 },
             "actions": {
                 "type": "array",
                 "minItems": 1,
@@ -102,7 +98,7 @@ fn advice_schema(choices: &[Skill]) -> serde_json::Value {
                     "type": "object",
                     "properties": {
                         "action": { "type": "string", "enum": ids },
-                        "reason": { "type": "string", "maxLength": MAX_REASON }
+                        "reason": { "type": "string", "maxLength": 180 }
                     },
                     "required": ["action", "reason"]
                 }

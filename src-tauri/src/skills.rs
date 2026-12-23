@@ -1198,6 +1198,7 @@ mod tests {
             "sub/deep/Setup.exe",
             "sub/Screenshot 1.png",
             "Trip/beach.jpg",
+            "Fonts.zip",
         ]);
         let dir = folder("types", &names);
         let s = all(&dir);
@@ -1220,6 +1221,23 @@ mod tests {
         assert!(photos.groups[0].folder.starts_with("Photos/20"));
         assert_eq!(installers.moves, 1);
         assert_eq!(installers.groups[0].folder, INSTALLERS_FOLDER);
+    }
+
+    #[test]
+    fn one_folder_for_everything_is_not_sorting() {
+        let dir = folder("onekind", &["a.mp4", "b.mp4"]);
+        assert!(
+            !suggestions(&all(&dir))
+                .iter()
+                .any(|s| s.id == Skill::SortByType)
+        );
+        fs::create_dir(dir.join("Videos")).unwrap();
+        assert!(
+            suggestions(&all(&dir))
+                .iter()
+                .any(|s| s.id == Skill::SortByType)
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

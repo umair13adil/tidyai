@@ -264,12 +264,12 @@ pub fn facts(scan: &Scan, list: &[Suggestion], choices: &[Skill], habits: &[Skil
 }
 
 /// Puts what the model picked first. Its answer is not trusted: a skill that is not
-/// in `choices` is dropped, and so is a text with a number that is not in `facts`.
+/// in `choices` is dropped, and so is a text that could mislead.
 pub fn apply(
+    scan: &Scan,
     mut list: Vec<Suggestion>,
     said: &llm::Advice,
     choices: &[Skill],
-    facts: &str,
 ) -> Recommendations {
     let mut picked: Vec<(Skill, &str)> = Vec::new();
     for a in &said.actions {
@@ -294,43 +294,38 @@ pub fn apply(
     let place = |s: &Suggestion| picked.iter().position(|(p, _)| *p == s.id);
     for s in &mut list {
         s.recommended = place(s).is_some();
-        s.reason = place(s).and_then(|i| checked(picked[i].1, llm::MAX_REASON, facts));
+        s.reason = place(s).and_then(|i| checked(picked[i].1, &s.detail));
     }
     list.sort_by_key(|s| place(s).unwrap_or(TOP));
     Recommendations {
-        overview: checked(&said.overview, llm::MAX_OVERVIEW, facts),
+        overview: checked(&said.overview, &count_of(scan.files.len() as u64, "file")),
         suggestions: list,
     }
 }
 
-/// The text as one line, or None if it can't be right.
-fn checked(text: &str, max: usize, facts: &str) -> Option<String> {
-    let cut_off = text.chars().count() >= max && !text.ends_with(['.', '!']);
+/// The text, or None if it would mislead. Numbers have to be in `source`.
+fn checked(text: &str, source: &str) -> Option<String> {
     let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if cut_off {
-        text.truncate(text.rfind(". ")? + 1);
-    } else if text.is_empty() {
-        return None;
-    } else if !text.ends_with(['.', '!']) {
+    // An answer without an end was cut off or just lacks its full stop.
+    if !text.ends_with(['.', '!']) {
+        if text.is_empty() || text.len() > 160 {
+            return None;
+        }
         text.push('.');
     }
     let lower = text.to_lowercase();
-    // Nothing is ever deleted, so a text that promises it would mislead. The others
-    // are copied from the question.
-    if ["delet", "_", "\u{b7}"].iter().any(|w| lower.contains(w)) {
-        return None;
-    }
-    let known = numbers(facts);
-    numbers(&text)
-        .iter()
-        .all(|n| known.contains(n))
-        .then_some(text)
+    // Nothing is ever deleted. "Each" is how small models turn a total into the
+    // size of every file. The others are copied from the question.
+    let wrong = ["delet", "remov", " each", "_", "\u{b7}"];
+    let known = numbers(source);
+    let good = !wrong.iter().any(|w| lower.contains(w))
+        && numbers(&text).iter().all(|n| known.contains(n));
+    good.then_some(text)
 }
 
 /// The numbers in a text, without thousands separators.
 fn numbers(text: &str) -> Vec<String> {
-    let digits = |c: char| c.is_ascii_digit() || c == ',' || c == '.';
-    text.split(|c: char| !digits(c))
+    text.split(|c: char| !(c.is_ascii_digit() || c == ',' || c == '.'))
         .map(|n| n.trim_matches(['.', ',']).replace(',', ""))
         .filter(|n| !n.is_empty())
         .collect()
@@ -405,6 +400,7 @@ mod tests {
             "facts",
             &[
                 "a.pdf",
+                "b.zip",
                 "Trip/x/1.jpg",
                 "Trip/2.jpg",
                 "app/package.json",
@@ -414,12 +410,15 @@ mod tests {
         let list = ranked(&s, &[]);
         let text = facts(&s, &list, &choices(&s, &list), &[]);
         fs::remove_dir_all(dir).unwrap();
-        assert!(text.contains("5 files, 5 B, in 3 subfolders"), "{text}");
-        assert!(text.contains("not in a subfolder: 1 (1 PDFs)"), "{text}");
+        assert!(text.contains("6 files, 6 B, in 3 subfolders"), "{text}");
+        assert!(
+            text.contains("not in a subfolder: 2 (1 PDFs, 1 Archives)"),
+            "{text}"
+        );
         assert!(text.contains("- \"Trip\": 2 Images"), "{text}");
         assert!(text.contains("- \"app\": never changed"), "{text}");
         assert!(
-            text.contains("- sort_by_type: 1 file into 1 folder"),
+            text.contains("- sort_by_type: 2 files into 2 folders"),
             "{text}"
         );
     }
@@ -430,41 +429,43 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
         let list = ranked(&s, &[]);
         let all = choices(&s, &list);
-        let facts = facts(&s, &list, &all, &[]);
         let said = say(
-            "A folder with 3 loose files.",
+            "A folder with loose files.",
             &[
                 ("installers_aside", "Setup files are rarely needed again."),
                 ("installers_aside", "Twice."),
                 ("find_duplicates", "Not possible here."),
-                ("sort_by_type", "Sorts 99 files."),
+                ("sort_by_type", "Sorts files of 19 MB each."),
             ],
         );
-        let r = apply(list.clone(), &said, &all, &facts);
+        let r = apply(&s, list.clone(), &said, &all);
         assert_eq!(
             top(&r.suggestions),
             [Skill::InstallersAside, Skill::SortByType]
         );
-        assert_eq!(r.overview.as_deref(), Some("A folder with 3 loose files."));
+        assert_eq!(r.overview.as_deref(), Some("A folder with loose files."));
         assert!(r.suggestions[0].reason.is_some());
-        assert_eq!(r.suggestions[1].reason, None, "99 is made up");
+        assert_eq!(r.suggestions[1].reason, None, "19 is made up");
         assert_eq!(r.suggestions.len(), list.len(), "the rest stays available");
 
-        let r = apply(list.clone(), &say("", &[("nonsense", "")]), &all, &facts);
+        let r = apply(&s, list.clone(), &say("", &[("nonsense", "")]), &all);
         assert_eq!(top(&r.suggestions), top(&list), "falls back to the rules");
     }
 
     #[test]
     fn drops_misleading_texts() {
-        assert_eq!(checked("This will delete old files.", 99, ""), None);
-        assert_eq!(checked("Use sort_by_type first.", 99, ""), None);
-        assert_eq!(checked("", 99, ""), None);
-        assert_eq!(checked("This was cut o", 14, ""), None);
-        let ok = |text, max, facts| checked(text, max, facts).unwrap();
-        assert_eq!(ok("Whole. This was cut o", 21, ""), "Whole.");
+        for text in [
+            "This will delete old files.",
+            "Use sort_by_type first.",
+            "Finds copies of 19 MB each.",
+            "Finds 9 copies.",
+            "",
+        ] {
+            assert_eq!(checked(text, "1,200 files, 19 MB"), None, "{text}");
+        }
         assert_eq!(
-            ok("Finds  1200 files", 99, "1,200 files"),
-            "Finds 1200 files."
+            checked("Finds  1200 files", "1,200 files").as_deref(),
+            Some("Finds 1200 files.")
         );
     }
 }

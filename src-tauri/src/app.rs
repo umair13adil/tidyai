@@ -403,7 +403,7 @@ pub async fn recommend(
             said
         }
     };
-    Ok(advice::apply(list, &said, &choices, &facts))
+    Ok(advice::apply(&scan, list, &said, &choices))
 }
 
 /// What the user typed for this folder before, newest first.
