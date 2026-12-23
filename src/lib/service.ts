@@ -100,7 +100,7 @@ export const tidy = {
 };
 
 const REPO = "https://github.com/umair13adil/tidyai";
-export const PRIVACY_URL = `${REPO}/blob/main/PRIVACY.md`;
+export const PRIVACY_URL = "https://www.seednseeds.com/tidyai/privacy/";
 
 /** A new GitHub issue with the task filled in. File names are never included. */
 export function reportUrl(task: string): string {
