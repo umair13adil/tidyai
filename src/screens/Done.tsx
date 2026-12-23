@@ -1,6 +1,7 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
+import { ReadingProgress } from "../components/ReadingProgress";
 import { RequestBox, SuggestionCard } from "../components/ui";
 import { countOf, errorText, tidy, undoProblem } from "../lib/service";
 import type { PlanPreview, RunResult, Suggestion } from "../lib/types";
@@ -15,6 +16,7 @@ interface Props {
 /** The end of a run. Undo stays right here, and every run is also in History. */
 export function Done({ result, folder, onPreview, onHistory }: Props) {
   const [undone, setUndone] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [more, setMore] = useState<Suggestion[]>([]);
@@ -46,10 +48,13 @@ export function Done({ result, folder, onPreview, onHistory }: Props) {
 
   async function preview(s: Suggestion) {
     setError(null);
+    setBusy(true);
     try {
       onPreview(await tidy.previewSuggestion(folder, s.id));
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -98,13 +103,14 @@ export function Done({ result, folder, onPreview, onHistory }: Props) {
           </h2>
           <div className="grid-3">
             {more.map((s) => (
-              <SuggestionCard key={s.id} suggestion={s} onPick={() => preview(s)} />
+              <SuggestionCard key={s.id} suggestion={s} onPick={() => preview(s)} disabled={busy} />
             ))}
           </div>
+          {busy && <ReadingProgress />}
         </section>
       )}
 
-      <RequestBox folderName={result.folderName} onSubmit={async (text) => onPreview(await tidy.previewRequest(folder, text))} />
+      <RequestBox folder={folder} folderName={result.folderName} onSubmit={async (text) => onPreview(await tidy.previewRequest(folder, text))} />
     </main>
   );
 }

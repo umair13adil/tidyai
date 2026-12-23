@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { chooseModelFile, downloadPercent, formatBytes, formatTimeLeft, tidy, useModelStatus } from "../lib/service";
+import { chooseModelFile, describeDownload, downloadPercent, formatBytes, tidy, useModelStatus } from "../lib/service";
 import type { ModelInfo, ModelStatus } from "../lib/types";
 import { Icon, type IconName } from "./Icon";
 import { ProgressBar } from "./ui";
@@ -19,11 +19,12 @@ export function SidebarModelCard() {
   const info = useModelInfo(status);
   switch (status.state) {
     case "ready":
+    case "asleep":
       return (
         <div className="model-card ready">
-          <span className="dot" />
+          <span className={`dot${status.state === "asleep" ? " asleep" : ""}`} />
           <div>
-            <div style={{ fontWeight: 600 }}>AI model ready</div>
+            <div style={{ fontWeight: 600 }}>{status.state === "ready" ? "AI model ready" : "AI model on standby"}</div>
             <div className="muted" style={{ fontSize: 12 }}>
               {info?.name.replace(" Instruct", "")}
             </div>
@@ -60,7 +61,7 @@ export function SidebarModelCard() {
     case "low_disk":
       return (
         <div className="model-card problem">
-          <strong>{status.state === "failed" ? "AI model download failed" : "Not enough disk space"}</strong>
+          <strong>{status.state === "failed" ? "The AI model has a problem" : "Not enough disk space"}</strong>
           <div className="muted" style={{ fontSize: 12 }}>
             See Settings. Suggestions still work.
           </div>
@@ -108,7 +109,7 @@ export function ModelStatusPanel() {
         tagClass: "",
         icon: "download",
         title: "Downloading the AI model",
-        text: `${formatBytes(status.downloadedBytes)} of ${formatBytes(status.totalBytes)} · ${status.paused ? "paused" : formatTimeLeft(status.secondsLeft)}. Continues on its own if the connection drops.`,
+        text: `${describeDownload(status)}. Continues on its own if the connection drops.`,
       };
       extra = (
         <div className="row">
@@ -124,18 +125,21 @@ export function ModelStatusPanel() {
       break;
     }
     case "warming_up":
-      c = { tag: "Warming up", tagClass: "", icon: "sparkle", title: "Getting the AI model ready", text: "Loading it into memory and running a quick test. This takes about 15 seconds." };
+      c = { tag: "Warming up", tagClass: "", icon: "sparkle", title: "Getting the AI model ready", text: "Loading it into memory. Large models take longer." };
       extra = (
         <div className="row">
           <ProgressBar value={null} label="AI model warm-up" />
         </div>
       );
       break;
+    case "asleep":
+      c = { tag: "Standby", tagClass: "", icon: "check", title: "AI model on standby", text: `${info?.name ?? "The model"} loads when you ask for something, and frees its memory after 5 minutes without use.` };
+      break;
     case "ready":
       c =
         info?.tier === "basic"
-          ? { tag: "Basic mode", tagClass: "slate", icon: "info", title: "Using a smaller AI model", text: `Your computer has limited memory, so TidyAI uses ${info.name.replace(" Instruct", "")}. Simple requests work best.` }
-          : { tag: "Ready", tagClass: "", icon: "check", title: "AI model ready", text: `${info?.name ?? "The model"} · running on the ${info?.backend ?? "GPU"}. Typed requests are switched on.` };
+          ? { tag: "Basic mode", tagClass: "slate", icon: "info", title: "Using a smaller AI model", text: `${info.name.replace(" Instruct", "")} is running on the ${info.backend ?? "processor"}. Simple requests work best.` }
+          : { tag: "Ready", tagClass: "", icon: "check", title: "AI model ready", text: `${info?.name ?? "The model"} · running on the ${info?.backend ?? "processor"}.` };
       break;
     case "failed":
       c = { tag: "Failed", tagClass: "danger", icon: "alert", title: "The AI model isn’t working", text: `${status.message} The suggestions still work.` };
@@ -161,16 +165,18 @@ export function ModelStatusPanel() {
         tagClass: "warn",
         icon: "disk",
         title: "Not enough disk space",
-        text: `TidyAI needs ${formatBytes(status.neededBytes)} free and this drive has ${formatBytes(status.freeBytes)}. Free up ${formatBytes(short)}, or use the smaller model (${formatBytes(status.smallerModelBytes)}).`,
+        text: `TidyAI needs ${formatBytes(status.neededBytes)} free and this drive has ${formatBytes(status.freeBytes)}. Free up ${formatBytes(short)}${status.smallerModel ? `, or use the smaller model (${formatBytes(status.smallerModelBytes)})` : ""}.`,
       };
       actions = (
         <>
           <button type="button" className="btn btn-sm" onClick={() => void tidy.startModelDownload()}>
             Check again
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => void tidy.startModelDownload(true)}>
-            Use the smaller model
-          </button>
+          {status.smallerModel && (
+            <button type="button" className="btn btn-sm" onClick={() => void tidy.startModelDownload(status.smallerModel!)}>
+              Use the smaller model
+            </button>
+          )}
         </>
       );
       break;

@@ -1,13 +1,18 @@
 //! TidyAI core: Tauri setup and the commands the UI can call.
 
 pub mod agent;
+pub mod ai;
 pub mod app;
+pub mod content;
 pub mod download;
 pub mod executor;
+pub mod hardware;
 pub mod history;
 pub mod journal;
 pub mod llm;
+pub mod memory;
 pub mod models;
+pub mod naming;
 pub mod policy;
 pub mod report;
 pub mod settings;
@@ -90,6 +95,7 @@ pub fn run() {
             settings::move_old_data(&p.app_data_dir()?, &data);
             let paths = app::Paths {
                 settings: data.join("settings.json"),
+                memory: data.join("memory.json"),
                 journal: data.join("journal"),
                 models: data.join("models"),
                 logs: p.app_log_dir().unwrap_or_else(|_| data.join("logs")),
@@ -99,26 +105,35 @@ pub fn run() {
             };
             tauri_app.manage(app::AppState::new(paths));
             tauri_app.manage(report::commands::ReportState::default());
-            app::on_launch(tauri_app.handle());
+            ai::watch_idle(tauri_app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             summarize_folder,
             check_plan,
             app::launch_info,
-            app::get_hardware,
-            app::get_model,
-            app::model_status,
-            app::detect_models,
-            app::use_model,
-            app::start_model_download,
-            app::pause_model_download,
+            ai::get_hardware,
+            ai::get_model,
+            ai::model_status,
+            ai::detect_models,
+            ai::use_model,
+            ai::start_model_download,
+            ai::pause_model_download,
+            ai::model_library,
+            ai::remove_model,
+            ai::wake_model,
+            ai::set_use_gpu,
+            app::recent_requests,
+            app::get_memory,
+            app::set_memory_on,
+            app::clear_memory,
             app::suggested_folders,
             app::add_folder,
             app::scan_folder,
             app::suggestions,
             app::preview_suggestion,
             app::preview_request,
+            app::restyle_names,
             app::record_view,
             app::apply_plan,
             app::stop_run,

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Icon, Logo } from "../components/Icon";
 import { ModelPicker } from "../components/ModelPicker";
-import { chooseModelFile, errorText, formatBytes, tidy } from "../lib/service";
-import type { FoundModel, Hardware, ModelInfo } from "../lib/types";
+import { chooseModelFile, describeHardware, errorText, formatBytes, tidy } from "../lib/service";
+import type { FoundModel, ModelLibrary } from "../lib/types";
 
 /**
  * First launch. TidyAI first looks for a model that is already on this computer
@@ -11,16 +11,15 @@ import type { FoundModel, Hardware, ModelInfo } from "../lib/types";
  * is consent to download.
  */
 export function Welcome({ onStart }: { onStart: () => void }) {
-  const [hw, setHw] = useState<Hardware | null>(null);
-  const [model, setModel] = useState<ModelInfo | null>(null);
+  const [library, setLibrary] = useState<ModelLibrary | null>(null);
+  const [choice, setChoice] = useState<string | null>(null);
   const [found, setFound] = useState<FoundModel[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    tidy.getHardware().then(setHw).catch(() => {});
-    tidy.getModel().then(setModel).catch(() => {});
+    tidy.modelLibrary().then(setLibrary).catch(() => {});
     tidy
       .detectModels()
       .then((list) => {
@@ -42,13 +41,16 @@ export function Welcome({ onStart }: { onStart: () => void }) {
     }
   }
 
-  const download = () => run(() => tidy.startModelDownload());
+  const download = () => run(() => tidy.startModelDownload(model?.id));
   const useSelected = () => run(() => tidy.useModel(selected!));
   async function pickFile() {
     const path = await chooseModelFile();
     if (path) await run(() => tidy.useModel(path));
   }
 
+  const hw = library?.hardware;
+  const recommended = library?.models.find((m) => m.recommended);
+  const model = library?.models.find((m) => m.id === choice) ?? recommended;
   const haveModels = found !== null && found.length > 0;
   const downloadSize = model ? formatBytes(model.sizeBytes) : "about 2.5 GB";
 
@@ -64,7 +66,7 @@ export function Welcome({ onStart }: { onStart: () => void }) {
           <Icon name="chip" size={20} />
           <span>
             <strong>Set up for {hw?.machine ?? "this computer"}:</strong>{" "}
-            <span className="muted">{hw ? `${hw.memoryGb} GB memory${hw.gpu ? `, ${hw.gpu}` : ""}.` : "checking…"}</span>
+            <span className="muted">{hw ? `${describeHardware(hw)}.` : "checking what it can run…"}</span>
           </span>
         </div>
         {found === null && (
@@ -77,8 +79,12 @@ export function Welcome({ onStart }: { onStart: () => void }) {
           <div className="setup-line">
             <Icon name="download" size={20} />
             <span>
-              <strong>First, TidyAI downloads its AI model:</strong>{" "}
-              <span className="muted">{downloadSize}, once. You can start using TidyAI while it downloads.</span>
+              <strong>
+                {model && model !== recommended ? "Your choice" : "Recommended AI model"}: {model?.name ?? "…"}, {downloadSize}.
+              </strong>{" "}
+              <span className="muted">
+                {model === recommended ? library?.recommendation.reason : (model?.warning ?? model?.summary)} You can use TidyAI while it downloads.
+              </span>
             </span>
           </div>
         )}
@@ -96,13 +102,26 @@ export function Welcome({ onStart }: { onStart: () => void }) {
             <ModelPicker models={found} selected={selected} onSelect={setSelected} />
           </>
         )}
-        {hw && hw.memoryGb < 8 && (
-          <div className="setup-line">
-            <Icon name="info" size={20} />
-            <span className="muted">
-              Your computer has {hw.memoryGb} GB of memory, so TidyAI recommends a smaller AI model. Simple requests work best.
-            </span>
-          </div>
+        {library && !haveModels && found !== null && (
+          <details>
+            <summary className="small">Choose a different model</summary>
+            <div className="model-list" role="radiogroup" aria-label="AI models" style={{ marginTop: 10 }}>
+              {library.models.map((m) => (
+                <label key={m.id} className="model-option" data-checked={model?.id === m.id || undefined}>
+                  <input type="radio" name="download-model" checked={model?.id === m.id} onChange={() => setChoice(m.id)} />
+                  <span className="stack" style={{ gap: 2, minWidth: 0 }}>
+                    <span className="row" style={{ gap: 8 }}>
+                      <strong>
+                        {m.name} · {formatBytes(m.sizeBytes)}
+                      </strong>
+                      {m.recommended && <span className="pill neutral">Recommended</span>}
+                    </span>
+                    <span className="small">{m.warning ?? m.summary}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </details>
         )}
       </section>
       {error && (
@@ -121,8 +140,8 @@ export function Welcome({ onStart }: { onStart: () => void }) {
             </button>
           </>
         ) : (
-          <button type="button" className="btn btn-primary btn-lg" onClick={download} disabled={busy || found === null} autoFocus>
-            Get started
+          <button type="button" className="btn btn-primary btn-lg" onClick={download} disabled={busy || found === null || !library} autoFocus>
+            Download and start
           </button>
         )}
         <button type="button" className="link-btn" onClick={pickFile} disabled={busy}>

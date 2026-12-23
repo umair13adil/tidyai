@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
+import { MemoryCard } from "../components/MemoryCard";
+import { ModelLibrary } from "../components/ModelLibrary";
 import { ModelPicker } from "../components/ModelPicker";
 import { ModelStatusPanel } from "../components/ModelStatus";
 import { chooseFolder, chooseModelFile, errorText, formatBytes, PRIVACY_URL, reportUrl, tidy, useModelStatus } from "../lib/service";
@@ -119,6 +121,8 @@ export function Settings({ onFoldersChanged }: { onFoldersChanged: () => void })
             </div>
           </section>
 
+          <MemoryCard />
+
           <section className="card section" aria-labelledby="privacy-title">
             <div>
               <h2 id="privacy-title" className="h2">
@@ -146,36 +150,15 @@ export function Settings({ onFoldersChanged }: { onFoldersChanged: () => void })
               <h2 id="model-title" className="h2">
                 AI model
               </h2>
-              <p className="small">Picked for this computer. Change it if you want something faster or smarter.</p>
+              <p className="small">Reads your typed requests. You can keep several and switch between them.</p>
             </div>
             <ModelStatusPanel />
-            {model && (
-              <dl style={{ margin: 0 }}>
-                <div className="kv">
-                  <dt>Model</dt>
-                  <dd>
-                    {model.name} · {model.quant}
-                  </dd>
-                </div>
-                <div className="kv">
-                  <dt>Size</dt>
-                  <dd>{formatBytes(model.sizeBytes)}</dd>
-                </div>
-                <div className="kv">
-                  <dt>Runs on</dt>
-                  <dd>{model.backend}</dd>
-                </div>
-                <div className="kv">
-                  <dt>Context</dt>
-                  <dd>{Math.round(model.contextTokens / 1024)}k tokens</dd>
-                </div>
-              </dl>
-            )}
             {model?.path && (
               <p className="small" style={{ overflowWrap: "anywhere" }}>
                 File: {model.path}
               </p>
             )}
+            <ModelLibrary />
             {picking && (
               <div className="stack" style={{ gap: 10 }}>
                 {found === null && <p className="small">Looking for models on this computer…</p>}
@@ -194,12 +177,6 @@ export function Settings({ onFoldersChanged }: { onFoldersChanged: () => void })
                       Use this model
                     </button>
                   )}
-                  <button type="button" className="btn btn-sm" onClick={() => act(async () => {
-                    await tidy.startModelDownload();
-                    setPicking(false);
-                  })}>
-                    Download the recommended model
-                  </button>
                   <button type="button" className="btn btn-sm" onClick={() => setPicking(false)}>
                     Cancel
                   </button>
@@ -207,9 +184,9 @@ export function Settings({ onFoldersChanged }: { onFoldersChanged: () => void })
               </div>
             )}
             {!picking && (
-              <div className="row" style={{ gap: 8 }}>
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                 <button type="button" className="btn btn-sm" onClick={openPicker}>
-                  Change model
+                  Find models from other apps
                 </button>
                 <button type="button" className="btn btn-sm" onClick={importFile}>
                   Import a .gguf file

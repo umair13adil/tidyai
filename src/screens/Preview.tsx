@@ -1,30 +1,33 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
+import { NamingStyle } from "../components/NamingStyle";
 import { ProgressBar } from "../components/ui";
 import { countOf, errorText, reportUrl, tidy } from "../lib/service";
-import type { PlanGroup, PlanItem, PlanPreview, RunResult } from "../lib/types";
+import type { NamingStyle as Style, PlanGroup, PlanItem, PlanPreview, RunResult } from "../lib/types";
 
 interface Props {
   plan: PlanPreview;
   onCancel: () => void;
   onApplied: (result: RunResult) => void;
+  onRestyled: (plan: PlanPreview) => void;
 }
 
 /** How many files a group shows at first, and adds with each "Show more". */
 const PAGE = 100;
 
 /** Dry run of a plan. Every file is listed, and nothing changes until Apply. */
-export function Preview({ plan, onCancel, onApplied }: Props) {
+export function Preview({ plan, onCancel, onApplied, onRestyled }: Props) {
   const [open, setOpen] = useState<Set<string>>(() => new Set(plan.groups.slice(0, 1).map((g) => g.folder)));
   const [unticked, setUnticked] = useState<Set<number>>(new Set());
-  const [skipClashes, setSkipClashes] = useState(false);
+  const [skipClashes, setSkipClashes] = useState(plan.skipClashes);
   const [applying, setApplying] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [restyling, setRestyling] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const readOnly = plan.skill === "largest_files" || plan.skill === "oldest_files";
-  const verb = plan.skill === "rename_screenshots" ? "rename" : "move";
+  const verb = plan.skill === "rename_screenshots" || plan.skill === "rename_by_content" ? "rename" : "move";
   const recorded = useRef<string | null>(null);
 
   // A read-only result changes nothing, but it still goes to History so a
@@ -67,12 +70,29 @@ export function Preview({ plan, onCancel, onApplied }: Props) {
     });
   }
 
+  async function restyle(style: Style) {
+    setRestyling(true);
+    setError(null);
+    try {
+      const itemsOf = (p: PlanPreview) => p.groups.flatMap((g) => g.items);
+      // Steps can shift, so unticked files are found again by their old name.
+      const left = new Set(itemsOf(plan).filter((i) => i.step !== undefined && unticked.has(i.step)).map((i) => i.note));
+      const next = await tidy.restyleNames(plan.id, style);
+      setUnticked(new Set(itemsOf(next).filter((i) => left.has(i.note)).map((i) => i.step!)));
+      onRestyled(next);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setRestyling(false);
+    }
+  }
+
   async function apply() {
     setApplying(true);
     setError(null);
     try {
       const excluded = plan.groups.flatMap((g) => g.items.filter((i) => !included(i)).map((i) => i.step!));
-      onApplied(await tidy.applyPlan(plan.id, excluded));
+      onApplied(await tidy.applyPlan(plan.id, excluded, clashes.length > 0 ? skipClashes : null));
     } catch (err) {
       setError(errorText(err));
       setApplying(false);
@@ -111,6 +131,9 @@ export function Preview({ plan, onCancel, onApplied }: Props) {
           </span>
         )}
       </div>
+
+      {plan.note && <p className="small">{plan.note}</p>}
+      {plan.naming && <NamingStyle style={plan.naming} disabled={applying || restyling} onChange={restyle} />}
 
       {clashes.length > 0 && (
         <fieldset className="card stack" style={{ gap: 8, padding: "16px 20px", margin: 0 }} disabled={applying}>
@@ -157,7 +180,7 @@ export function Preview({ plan, onCancel, onApplied }: Props) {
 
       {plan.fromAi && (
         <p className="small">
-          The AI model on this computer picked this task from your words, and it can be wrong. Check the list first.{" "}
+          {plan.naming ? "The AI model on this computer read these documents" : "The AI model on this computer picked this task from your words"}, and it can be wrong. Check the list first.{" "}
           <a href={reportUrl(plan.label)} target="_blank" rel="noreferrer">
             Report a problem with this result
           </a>

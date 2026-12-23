@@ -1,13 +1,15 @@
 //! App state and the commands the UI calls.
 
 use crate::{
-    download::{self, Outcome},
+    ai::{self, Ai},
+    content,
     history::{self, RunMeta, RunResult, RunStatus, RunView, Store, UndoResult, trace},
-    llm::{self, server},
-    models::{self, CatalogModel, FoundModel},
+    llm,
+    memory::Memory,
+    naming::{self, Facts, Style},
     policy::{self, Policy},
     settings::Settings,
-    skills::{self, Built, FolderSnapshot, Skill, Suggestion},
+    skills::{self, Built, FileInfo, FolderSnapshot, Skill, Suggestion},
 };
 use serde::Serialize;
 use std::{
@@ -21,10 +23,9 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
-const CONTEXT_TOKENS: u32 = 4096;
-
 pub struct Paths {
     pub settings: PathBuf,
+    pub memory: PathBuf,
     pub journal: PathBuf,
     pub models: PathBuf,
     pub logs: PathBuf,
@@ -39,16 +40,16 @@ struct Pending {
     folder: PathBuf,
     request: Option<String>,
     trace: Vec<history::TraceEntry>,
+    /// What the model found in each document, to change the style of the names.
+    named: Named,
 }
 
 pub struct AppState {
-    paths: Paths,
-    memory: u64,
-    settings: Mutex<Settings>,
-    status: Mutex<ModelStatus>,
-    server: Mutex<Option<server::Server>>,
+    pub paths: Paths,
+    pub settings: Mutex<Settings>,
+    pub ai: Ai,
+    memory: Mutex<Memory>,
     plans: Mutex<BTreeMap<String, Pending>>,
-    download_cancel: Mutex<Option<Arc<AtomicBool>>>,
     store: Store,
     /// Held while files are being changed, so an undo never overlaps a run.
     changing: Arc<Mutex<()>>,
@@ -56,57 +57,23 @@ pub struct AppState {
     stop_run: Arc<AtomicBool>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(
-    tag = "state",
-    rename_all = "snake_case",
-    rename_all_fields = "camelCase"
-)]
-pub enum ModelStatus {
-    NotStarted,
-    Downloading {
-        downloaded_bytes: u64,
-        total_bytes: u64,
-        seconds_left: Option<f64>,
-        paused: bool,
-    },
-    WarmingUp,
-    Ready,
-    Failed {
-        message: String,
-    },
-    LowDisk {
-        needed_bytes: u64,
-        free_bytes: u64,
-        smaller_model_bytes: u64,
-    },
-}
+pub type CmdResult<T> = Result<T, String>;
 
-type CmdResult<T> = Result<T, String>;
-
-fn err(e: impl std::fmt::Display) -> String {
+pub fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
 impl AppState {
     pub fn new(paths: Paths) -> Self {
-        let memory = sysinfo::System::new()
-            .map(|mut sys| {
-                sys.refresh_memory();
-                sys.total_memory()
-            })
-            .unwrap_or(8_000_000_000);
         let settings = Settings::load(&paths.settings);
         let store = Store::new(paths.journal.clone());
         let _ = store.recover();
         let _ = store.prune(settings.history_days);
         Self {
-            memory,
+            ai: Ai::new(settings.model_path.as_ref().is_some_and(|p| p.is_file())),
             settings: Mutex::new(settings),
-            status: Mutex::new(ModelStatus::NotStarted),
-            server: Mutex::new(None),
+            memory: Mutex::new(Memory::load(&paths.memory)),
             plans: Mutex::default(),
-            download_cancel: Mutex::new(None),
             store,
             changing: Arc::default(),
             stop_run: Arc::default(),
@@ -114,7 +81,7 @@ impl AppState {
         }
     }
 
-    fn save_settings(&self, s: &Settings) -> CmdResult<()> {
+    pub fn save_settings(&self, s: &Settings) -> CmdResult<()> {
         s.save(&self.paths.settings).map_err(err)
     }
 
@@ -152,342 +119,20 @@ impl AppState {
         Ok(())
     }
 
-    fn recommended(&self) -> CatalogModel {
-        models::recommended(self.memory)
-    }
-}
-
-fn set_status(app: &AppHandle, status: ModelStatus) {
-    let state = app.state::<AppState>();
-    *state.status.lock().unwrap() = status.clone();
-    let _ = app.emit("model-status", status);
-}
-
-/// On launch: start the model the user chose before, if it is still there.
-pub fn on_launch(app: &AppHandle) {
-    let state = app.state::<AppState>();
-    let model = state.settings.lock().unwrap().model_path.clone();
-    if let Some(path) = model.filter(|p| p.is_file()) {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move { start_model(app, path).await });
+    /// Notes a finished task, so the app can offer it again. Never an error: the
+    /// task itself worked.
+    fn remember(&self, p: &Pending) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let mut m = self.memory.lock().unwrap();
+        m.note(&p.folder, p.built.skill, p.request.as_deref(), now);
+        let _ = m.save(&self.paths.memory);
     }
 }
 
 pub fn on_exit(app: &AppHandle) {
-    let state = app.state::<AppState>();
-    state.server.lock().unwrap().take();
-    if let Some(flag) = state.download_cancel.lock().unwrap().as_ref() {
-        flag.store(true, Ordering::Relaxed);
-    }
-}
-
-async fn start_model(app: AppHandle, model: PathBuf) {
-    set_status(&app, ModelStatus::WarmingUp);
-    let state = app.state::<AppState>();
-    state.server.lock().unwrap().take();
-    let Some(binary) = server::find_binary(state.paths.resources.as_deref()) else {
-        set_status(
-            &app,
-            ModelStatus::Failed {
-                message: if cfg!(any(debug_assertions, not(windows))) {
-                    "TidyAI couldn't find llama-server. Install llama.cpp, or run scripts/fetch-llama-server.".into()
-                } else {
-                    "Part of TidyAI is missing. Install TidyAI again to fix it.".into()
-                },
-            },
-        );
-        return;
-    };
-    let log = state.paths.logs.join("llama-server.log");
-    let started = match server::start(&binary, &model, CONTEXT_TOKENS, &log) {
-        Ok(s) => s,
-        Err(e) => {
-            set_status(
-                &app,
-                ModelStatus::Failed {
-                    message: format!("Couldn't start llama-server: {e}"),
-                },
-            );
-            return;
-        }
-    };
-    let base = started.endpoint().url;
-    *state.server.lock().unwrap() = Some(started);
-    let alive = || {
-        app.state::<AppState>()
-            .server
-            .lock()
-            .unwrap()
-            .as_mut()
-            .is_some_and(|s| s.alive())
-    };
-    match server::wait_ready(&base, Duration::from_secs(180), alive).await {
-        Ok(()) => set_status(&app, ModelStatus::Ready),
-        Err(e) => {
-            let tail = server::log_tail(&log);
-            state.server.lock().unwrap().take();
-            set_status(
-                &app,
-                ModelStatus::Failed {
-                    message: format!("The AI model didn't start: {e}. {tail}"),
-                },
-            );
-        }
-    }
-}
-
-// ------------------------------------------------------------------ model ---
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Hardware {
-    machine: String,
-    memory_gb: u64,
-    gpu: Option<String>,
-}
-
-#[tauri::command]
-pub fn get_hardware(state: State<'_, AppState>) -> Hardware {
-    let mac = cfg!(target_os = "macos");
-    Hardware {
-        machine: if mac {
-            "your Mac".into()
-        } else {
-            "this PC".into()
-        },
-        memory_gb: (state.memory as f64 / 1_073_741_824.0).round() as u64,
-        gpu: (mac && cfg!(target_arch = "aarch64")).then(|| "Apple GPU".into()),
-    }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ModelInfo {
-    name: String,
-    quant: String,
-    size_bytes: u64,
-    context_tokens: u32,
-    backend: String,
-    tier: &'static str,
-    path: Option<PathBuf>,
-}
-
-#[tauri::command]
-pub fn get_model(state: State<'_, AppState>) -> ModelInfo {
-    let backend = if cfg!(target_os = "macos") {
-        "GPU (Metal)"
-    } else {
-        "GPU if available, else CPU"
-    };
-    let chosen = state.settings.lock().unwrap().model_path.clone();
-    match chosen {
-        Some(path) => {
-            let file = path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string();
-            let (name, quant) = models::describe(&file);
-            let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-            ModelInfo {
-                tier: if size < 1_500_000_000 {
-                    "basic"
-                } else {
-                    "standard"
-                },
-                name,
-                quant: quant.unwrap_or_default(),
-                size_bytes: size,
-                context_tokens: CONTEXT_TOKENS,
-                backend: backend.into(),
-                path: Some(path),
-            }
-        }
-        None => {
-            let rec = state.recommended();
-            ModelInfo {
-                name: rec.name.into(),
-                quant: rec.quant.into(),
-                size_bytes: rec.bytes,
-                context_tokens: CONTEXT_TOKENS,
-                backend: backend.into(),
-                tier: if rec.basic { "basic" } else { "standard" },
-                path: None,
-            }
-        }
-    }
-}
-
-#[tauri::command]
-pub fn model_status(state: State<'_, AppState>) -> ModelStatus {
-    state.status.lock().unwrap().clone()
-}
-
-#[tauri::command]
-pub async fn detect_models(state: State<'_, AppState>) -> CmdResult<Vec<FoundModel>> {
-    let p = &state.paths;
-    let locations = models::search_locations(&p.home, p.cache.as_deref(), &p.models);
-    let ollama = std::env::var_os("OLLAMA_MODELS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| p.home.join(".ollama").join("models"));
-    let memory = state.memory;
-    tauri::async_runtime::spawn_blocking(move || models::detect(&locations, &ollama, memory))
-        .await
-        .map_err(err)
-}
-
-#[tauri::command]
-pub async fn use_model(app: AppHandle, state: State<'_, AppState>, path: String) -> CmdResult<()> {
-    let path = PathBuf::from(path);
-    if !path.is_file() {
-        return Err("That model file is no longer there.".into());
-    }
-    {
-        let mut s = state.settings.lock().unwrap();
-        s.model_path = Some(path.clone());
-        state.save_settings(&s)?;
-    }
-    if let Some(flag) = state.download_cancel.lock().unwrap().take() {
-        flag.store(true, Ordering::Relaxed);
-    }
-    tauri::async_runtime::spawn(start_model(app, path));
-    Ok(())
-}
-
-fn free_space(dir: &Path) -> Option<u64> {
-    let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
-    let dir = dir
-        .canonicalize()
-        .ok()
-        .or_else(|| dir.parent()?.canonicalize().ok())?;
-    disks
-        .iter()
-        .filter(|d| dir.starts_with(d.mount_point()))
-        .max_by_key(|d| d.mount_point().as_os_str().len())
-        .map(|d| d.available_space())
-}
-
-#[tauri::command]
-pub async fn start_model_download(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    smaller: bool,
-) -> CmdResult<()> {
-    let model = if smaller {
-        models::SMALL
-    } else {
-        state.recommended()
-    };
-    if matches!(
-        *state.status.lock().unwrap(),
-        ModelStatus::Downloading { paused: false, .. }
-    ) {
-        return Ok(());
-    }
-    let _ = std::fs::create_dir_all(&state.paths.models);
-    let dest = state.paths.models.join(model.file);
-    let part_len = std::fs::metadata(dest.with_extension("gguf.part"))
-        .map(|m| m.len())
-        .unwrap_or(0);
-    let needed = model.bytes.saturating_sub(part_len) + 1_000_000_000;
-    if let Some(free) = free_space(&state.paths.models)
-        && free < needed
-    {
-        set_status(
-            &app,
-            ModelStatus::LowDisk {
-                needed_bytes: needed,
-                free_bytes: free,
-                smaller_model_bytes: models::SMALL.bytes,
-            },
-        );
-        return Ok(());
-    }
-
-    let cancel = Arc::new(AtomicBool::new(false));
-    *state.download_cancel.lock().unwrap() = Some(cancel.clone());
-    set_status(
-        &app,
-        ModelStatus::Downloading {
-            downloaded_bytes: part_len,
-            total_bytes: model.bytes,
-            seconds_left: None,
-            paused: false,
-        },
-    );
-    let app2 = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let progress_app = app2.clone();
-        let result = download::download(&model, &dest, cancel, move |p| {
-            set_status(
-                &progress_app,
-                ModelStatus::Downloading {
-                    downloaded_bytes: p.downloaded,
-                    total_bytes: p.total,
-                    seconds_left: p.seconds_left,
-                    paused: false,
-                },
-            );
-        })
-        .await;
-        match result {
-            Ok(Outcome::Done(path)) => {
-                let state = app2.state::<AppState>();
-                {
-                    let mut s = state.settings.lock().unwrap();
-                    s.model_path = Some(path.clone());
-                    let _ = state.save_settings(&s);
-                }
-                start_model(app2, path).await;
-            }
-            Ok(Outcome::Paused) => {
-                let status = app2.state::<AppState>().status.lock().unwrap().clone();
-                if let ModelStatus::Downloading {
-                    downloaded_bytes,
-                    total_bytes,
-                    ..
-                } = status
-                {
-                    set_status(
-                        &app2,
-                        ModelStatus::Downloading {
-                            downloaded_bytes,
-                            total_bytes,
-                            seconds_left: None,
-                            paused: true,
-                        },
-                    );
-                }
-            }
-            Err(message) => set_status(&app2, ModelStatus::Failed { message }),
-        }
-    });
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn pause_model_download(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    paused: bool,
-) -> CmdResult<()> {
-    if paused {
-        if let Some(flag) = state.download_cancel.lock().unwrap().as_ref() {
-            flag.store(true, Ordering::Relaxed);
-        }
-        Ok(())
-    } else {
-        let smaller = state.settings.lock().unwrap().model_path.is_none()
-            && std::fs::metadata(
-                state
-                    .paths
-                    .models
-                    .join(models::SMALL.file)
-                    .with_extension("gguf.part"),
-            )
-            .is_ok();
-        start_model_download(app, state, smaller).await
-    }
+    app.state::<AppState>().ai.stop();
 }
 
 // ------------------------------------------------------------------ folders ---
@@ -498,6 +143,8 @@ pub struct LaunchInfo {
     /// True until the user has added a first folder.
     first_run: bool,
     folders: Vec<FolderView>,
+    /// The folder that was open last time.
+    last_folder: Option<PathBuf>,
 }
 
 #[tauri::command]
@@ -506,6 +153,7 @@ pub fn launch_info(app: AppHandle, state: State<'_, AppState>) -> LaunchInfo {
     LaunchInfo {
         first_run: view.folders.is_empty(),
         folders: view.folders,
+        last_folder: state.settings.lock().unwrap().last_folder.clone(),
     }
 }
 
@@ -576,6 +224,13 @@ pub fn add_folder(state: State<'_, AppState>, path: String) -> CmdResult<()> {
 #[tauri::command]
 pub async fn scan_folder(state: State<'_, AppState>, path: String) -> CmdResult<FolderSnapshot> {
     let dir = state.allowed_folder(&path)?;
+    {
+        let mut s = state.settings.lock().unwrap();
+        if s.last_folder.as_ref() != Some(&dir) {
+            s.last_folder = Some(dir.clone());
+            let _ = state.save_settings(&s);
+        }
+    }
     tauri::async_runtime::spawn_blocking(move || skills::snapshot(&dir))
         .await
         .map_err(err)?
@@ -585,10 +240,73 @@ pub async fn scan_folder(state: State<'_, AppState>, path: String) -> CmdResult<
 #[tauri::command]
 pub async fn suggestions(state: State<'_, AppState>, path: String) -> CmdResult<Vec<Suggestion>> {
     let dir = state.allowed_folder(&path)?;
-    tauri::async_runtime::spawn_blocking(move || skills::suggestions(&dir))
+    let habits = state.memory.lock().unwrap().habits(&dir);
+    tauri::async_runtime::spawn_blocking(move || skills::suggestions(&dir, &habits))
         .await
         .map_err(err)?
         .map_err(err)
+}
+
+/// What the user typed for this folder before, newest first.
+#[tauri::command]
+pub fn recent_requests(state: State<'_, AppState>, path: String) -> Vec<String> {
+    let memory = state.memory.lock().unwrap();
+    memory.recent_requests(Path::new(&path))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryView {
+    on: bool,
+    tasks: Vec<RememberedTask>,
+    requests: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RememberedTask {
+    label: &'static str,
+    folder_name: String,
+    count: u32,
+}
+
+#[tauri::command]
+pub fn get_memory(state: State<'_, AppState>) -> MemoryView {
+    let m = state.memory.lock().unwrap();
+    let mut tasks: Vec<_> = m.tasks.iter().collect();
+    tasks.sort_by_key(|t| std::cmp::Reverse(t.count));
+    MemoryView {
+        on: !m.off,
+        tasks: tasks
+            .into_iter()
+            .map(|t| RememberedTask {
+                label: t.skill.label(),
+                folder_name: skills::folder_name(&t.folder),
+                count: t.count,
+            })
+            .collect(),
+        requests: m.requests.len(),
+    }
+}
+
+#[tauri::command]
+pub fn set_memory_on(state: State<'_, AppState>, on: bool) -> CmdResult<MemoryView> {
+    {
+        let mut m = state.memory.lock().unwrap();
+        m.off = !on;
+        m.save(&state.paths.memory).map_err(err)?;
+    }
+    Ok(get_memory(state))
+}
+
+#[tauri::command]
+pub fn clear_memory(state: State<'_, AppState>) -> CmdResult<MemoryView> {
+    {
+        let mut m = state.memory.lock().unwrap();
+        m.clear();
+        m.save(&state.paths.memory).map_err(err)?;
+    }
+    Ok(get_memory(state))
 }
 
 // ------------------------------------------------------------------ plans ---
@@ -597,8 +315,10 @@ pub async fn suggestions(state: State<'_, AppState>, path: String) -> CmdResult<
 #[serde(rename_all = "camelCase")]
 pub struct PlanPreview {
     id: String,
-    /// The task was picked by the AI model from a typed request.
+    /// The AI model picked the task or read the files.
     from_ai: bool,
+    /// What to start with when a new name is taken: the last choice.
+    skip_clashes: bool,
     #[serde(flatten)]
     built: Built,
 }
@@ -609,12 +329,14 @@ fn store_plan(
     built: Built,
     request: Option<String>,
     trace: Vec<history::TraceEntry>,
+    named: Named,
 ) -> CmdResult<PlanPreview> {
     state.policy().check_plan(&built.plan).map_err(err)?;
     let id = format!("plan-{}", history::now_nanos());
     let preview = PlanPreview {
         id: id.clone(),
-        from_ai: request.is_some(),
+        from_ai: request.is_some() || built.skill == Skill::RenameByContent,
+        skip_clashes: state.settings.lock().unwrap().skip_clashes,
         built: built.clone(),
     };
     let mut plans = state.plans.lock().unwrap();
@@ -629,6 +351,7 @@ fn store_plan(
             folder,
             request,
             trace,
+            named,
         },
     );
     Ok(preview)
@@ -662,41 +385,35 @@ fn planned_trace(built: &Built) -> history::TraceEntry {
 
 #[tauri::command]
 pub async fn preview_suggestion(
+    app: AppHandle,
     state: State<'_, AppState>,
     path: String,
     skill: Skill,
 ) -> CmdResult<PlanPreview> {
     let dir = state.allowed_folder(&path)?;
-    let d = dir.clone();
-    let built = tauri::async_runtime::spawn_blocking(move || skills::build_for(&d, skill))
-        .await
-        .map_err(err)?
-        .map_err(err)?;
-    let t = vec![trace("Suggestion", skill.label()), planned_trace(&built)];
-    store_plan(&state, dir, built, None, t)
+    let t = vec![trace("Suggestion", skill.label())];
+    build_plan(&app, dir, skill, None, t).await
 }
 
 #[tauri::command]
 pub async fn preview_request(
+    app: AppHandle,
     state: State<'_, AppState>,
     path: String,
     request: String,
 ) -> CmdResult<PlanPreview> {
     let dir = state.allowed_folder(&path)?;
-    let base = state
-        .server
-        .lock()
-        .unwrap()
-        .as_ref()
-        .map(|s| s.endpoint())
-        .ok_or("The AI model isn't running yet.")?;
     let d = dir.clone();
     let context = tauri::async_runtime::spawn_blocking(move || folder_context(&d))
         .await
         .map_err(err)?;
     let mut t = vec![trace("Request", request.clone())];
     let started = Instant::now();
-    let (route, raw) = llm::route(&base, &request, &context).await?;
+    let (route, raw) = ai::ask(&app, |server| {
+        let (request, context) = (&request, &context);
+        async move { llm::route(&server, request, context).await }
+    })
+    .await?;
     let skill = match route.skill {
         Some(s) => s,
         None => {
@@ -717,13 +434,158 @@ pub async fn preview_request(
             raw.trim()
         ),
     ));
-    let d = dir.clone();
-    let built = tauri::async_runtime::spawn_blocking(move || skills::build_for(&d, skill))
-        .await
-        .map_err(err)?
-        .map_err(err)?;
+    build_plan(&app, dir, skill, Some(request), t).await
+}
+
+/// Turns a skill into a plan, checks it and keeps it for the preview.
+async fn build_plan(
+    app: &AppHandle,
+    dir: PathBuf,
+    skill: Skill,
+    request: Option<String>,
+    mut t: Vec<history::TraceEntry>,
+) -> CmdResult<PlanPreview> {
+    let (built, named) = if skill == Skill::RenameByContent {
+        let (built, named, read) = name_documents(app, &dir).await?;
+        t.push(read);
+        (built, named)
+    } else {
+        let d = dir.clone();
+        let built = tauri::async_runtime::spawn_blocking(move || skills::build_for(&d, skill))
+            .await
+            .map_err(err)?
+            .map_err(err)?;
+        (built, Vec::new())
+    };
     t.push(planned_trace(&built));
-    store_plan(&state, dir, built, Some(request), t)
+    store_plan(&app.state::<AppState>(), dir, built, request, t, named)
+}
+
+/// Reading a document takes seconds, so one plan covers at most this many.
+const MAX_DOCUMENTS: usize = 25;
+
+#[derive(Clone, Serialize)]
+struct ReadingProgress<'a> {
+    done: usize,
+    total: usize,
+    name: &'a str,
+}
+
+type Named = Vec<(FileInfo, Facts)>;
+
+/// Reads each document, asks the model what it is and checks the answer against
+/// the text. Stopping keeps what was read so far.
+async fn name_documents(
+    app: &AppHandle,
+    dir: &Path,
+) -> CmdResult<(Built, Named, history::TraceEntry)> {
+    let state = app.state::<AppState>();
+    let files = skills::list_files(dir).map_err(err)?;
+    let mut docs = skills::documents(&files);
+    if docs.is_empty() {
+        return Err(format!(
+            "There are no documents to read in {}. TidyAI reads PDFs{}.",
+            skills::folder_name(dir),
+            if cfg!(windows) { " and scans" } else { "" }
+        ));
+    }
+    let waiting = docs.len().saturating_sub(MAX_DOCUMENTS);
+    docs.truncate(MAX_DOCUMENTS);
+    let total = docs.len();
+    let mut named = Vec::new();
+    let mut unknown = 0;
+    let mut stopped = false;
+    state.stop_run.store(false, Ordering::Relaxed);
+    for (done, doc) in docs.into_iter().enumerate() {
+        if state.stop_run.load(Ordering::Relaxed) {
+            stopped = true;
+            break;
+        }
+        let name = doc.name.as_str();
+        let _ = app.emit("reading-progress", ReadingProgress { done, total, name });
+        let path = doc.path.clone();
+        let text = tauri::async_runtime::spawn_blocking(move || content::read(&path))
+            .await
+            .map_err(err)?;
+        let facts = match &text {
+            Some(text) => {
+                let form = ai::ask(
+                    app,
+                    |server| async move { llm::fill_form(&server, text).await },
+                )
+                .await?;
+                naming::verify(&form, text)
+            }
+            None => None,
+        };
+        match facts {
+            Some(f) => named.push((doc, f)),
+            None => unknown += 1,
+        }
+    }
+    let read = named.len() + unknown;
+    let style = state.settings.lock().unwrap().naming;
+    let style = style.unwrap_or_else(|| Style::like(files.iter().map(|f| f.name.as_str())));
+    let mut built = skills::build_names(dir, &files, &named, style);
+    let mut notes = Vec::new();
+    if unknown > 0 {
+        notes.push(format!(
+            "TidyAI couldn't name {unknown} of the {read} documents it read. They stay as they are."
+        ));
+    }
+    if stopped {
+        notes.push("You stopped it early.".into());
+    } else if waiting > 0 {
+        notes.push(format!(
+            "{} more documents are waiting. Run this again after applying.",
+            skills::thousands(waiting as u64)
+        ));
+    }
+    if built.moves == 0 {
+        return Err(if stopped {
+            "Stopped. Nothing was changed.".into()
+        } else {
+            format!(
+                "Read {read} documents and found no better names. {}",
+                notes.join(" ")
+            )
+        });
+    }
+    built.note = (!notes.is_empty()).then(|| notes.join(" "));
+    built.naming = Some(style);
+    let t = trace(
+        "Read",
+        format!(
+            "{read} documents on this computer, found names for {}",
+            named.len()
+        ),
+    );
+    Ok((built, named, t))
+}
+
+/// Builds the same names in another style, and remembers it for next time.
+#[tauri::command]
+pub fn restyle_names(
+    state: State<'_, AppState>,
+    plan_id: String,
+    style: Style,
+) -> CmdResult<PlanPreview> {
+    let old = state
+        .plans
+        .lock()
+        .unwrap()
+        .remove(&plan_id)
+        .ok_or("That preview has expired. Open it again.")?;
+    {
+        let mut s = state.settings.lock().unwrap();
+        s.naming = Some(style);
+        let _ = state.save_settings(&s);
+    }
+    let files = skills::list_files(&old.folder).map_err(err)?;
+    let mut built = skills::build_names(&old.folder, &files, &old.named, style);
+    built.note = old.built.note;
+    built.naming = Some(style);
+    store_plan(&state, old.folder, built, old.request, old.trace, old.named)
 }
 
 /// A short, content-free description of the folder for the model.
@@ -767,6 +629,12 @@ fn run_title(b: &Built) -> String {
         Skill::RenameScreenshots => {
             format!("Renamed {} screenshots by date", skills::thousands(b.moves))
         }
+        Skill::RenameByContent => {
+            format!(
+                "Renamed {} documents by content",
+                skills::thousands(b.moves)
+            )
+        }
         Skill::LargestFiles => format!("Found the largest files in {}", b.folder_name),
         Skill::OldestFiles => format!("Found the oldest files in {}", b.folder_name),
     }
@@ -785,6 +653,7 @@ pub fn record_view(state: State<'_, AppState>, plan_id: String) -> CmdResult<()>
         .store
         .record_read_only(meta_for(&pending))
         .map_err(err)?;
+    state.remember(&pending);
     Ok(())
 }
 
@@ -794,7 +663,13 @@ pub async fn apply_plan(
     state: State<'_, AppState>,
     plan_id: String,
     excluded: HashSet<usize>,
+    skip_clashes: Option<bool>,
 ) -> CmdResult<RunResult> {
+    if let Some(skip) = skip_clashes {
+        let mut s = state.settings.lock().unwrap();
+        s.skip_clashes = skip;
+        let _ = state.save_settings(&s);
+    }
     let pending = state
         .plans
         .lock()
@@ -817,7 +692,7 @@ pub async fn apply_plan(
     let journal = state.paths.journal.clone();
     let changing = state.changing.clone();
     let stop = state.stop_run.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let _guard = changing.lock().unwrap();
         stop.store(false, Ordering::Relaxed);
         let total = steps.len();
@@ -832,7 +707,11 @@ pub async fn apply_plan(
     })
     .await
     .map_err(err)?
-    .map_err(err)
+    .map_err(err)?;
+    if result.moved > 0 {
+        state.remember(&pending);
+    }
+    Ok(result)
 }
 
 #[derive(Clone, Serialize)]
@@ -923,6 +802,11 @@ pub fn remove_folder(
         let mut s = state.settings.lock().unwrap();
         s.folders.retain(|f| f != Path::new(&path));
         state.save_settings(&s)?;
+    }
+    {
+        let mut m = state.memory.lock().unwrap();
+        m.forget_folder(Path::new(&path));
+        let _ = m.save(&state.paths.memory);
     }
     Ok(settings_view(&app, &state))
 }

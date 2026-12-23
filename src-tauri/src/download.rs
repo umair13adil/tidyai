@@ -32,13 +32,18 @@ pub enum Outcome {
 /// How long to wait before each retry. Progress starts the list again.
 const RETRY_AFTER: [u64; 5] = [1, 3, 10, 20, 30];
 
+/// Where a model is kept until it is complete.
+pub fn part_file(dest: &Path) -> PathBuf {
+    dest.with_extension("gguf.part")
+}
+
 pub async fn download(
     model: &CatalogModel,
     dest: &Path,
     cancel: Arc<AtomicBool>,
     mut on_progress: impl FnMut(Progress),
 ) -> Result<Outcome, String> {
-    let part = dest.with_extension("gguf.part");
+    let part = part_file(dest);
     if let Some(dir) = dest.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -75,6 +80,11 @@ pub async fn download(
         }
     }
 
+    on_progress(Progress {
+        downloaded: model.bytes,
+        total: model.bytes,
+        seconds_left: Some(0.0),
+    });
     let part_for_hash = part.clone();
     let actual = tokio::task::spawn_blocking(move || sha256_file(&part_for_hash))
         .await
@@ -218,6 +228,9 @@ mod tests {
 
     fn model(url: String, sha256: &'static str) -> CatalogModel {
         CatalogModel {
+            id: "test",
+            summary: "",
+            min_memory_gb: 0,
             url: url.leak(),
             bytes: 3,
             sha256,

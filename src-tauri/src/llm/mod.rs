@@ -8,7 +8,10 @@
 pub mod prompts;
 pub mod server;
 
-use crate::skills::Skill;
+use crate::{
+    naming::{self, Form},
+    skills::Skill,
+};
 use serde::Deserialize;
 use serde_json::json;
 use std::time::Duration;
@@ -34,7 +37,7 @@ pub fn route_schema() -> serde_json::Value {
         "properties": {
             "skill": {
                 "type": "string",
-                "enum": ["sort_by_type", "group_by_month", "rename_screenshots", "largest_files", "oldest_files", "none"]
+                "enum": ["sort_by_type", "group_by_month", "rename_screenshots", "rename_by_content", "largest_files", "oldest_files", "none"]
             },
             "reply": { "type": "string", "maxLength": 200 }
         },
@@ -49,6 +52,7 @@ pub fn parse_route(content: &str) -> Result<Route, String> {
         "sort_by_type" => Some(Skill::SortByType),
         "group_by_month" => Some(Skill::GroupByMonth),
         "rename_screenshots" => Some(Skill::RenameScreenshots),
+        "rename_by_content" => Some(Skill::RenameByContent),
         "largest_files" => Some(Skill::LargestFiles),
         "oldest_files" => Some(Skill::OldestFiles),
         _ => None,
@@ -66,24 +70,58 @@ pub async fn route(
     request: &str,
     context: &str,
 ) -> Result<(Route, String), String> {
+    let user = format!("Folder: {context}\n\nRequest: {request}");
+    let content = complete(server, prompts::ROUTER_PROMPT, &user, route_schema()).await?;
+    Ok((parse_route(&content)?, content))
+}
+
+pub fn form_schema() -> serde_json::Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "kind": { "type": "string", "enum": naming::KINDS },
+            "from": { "type": "string", "maxLength": 50 },
+            "date": { "type": "string", "pattern": "^([0-9]{4}-[0-9]{2}-[0-9]{2})?$" },
+            "subject": { "type": "string", "maxLength": 60 }
+        },
+        "required": ["kind", "from", "date", "subject"]
+    })
+}
+
+/// Ask the model what a document is. The answer still has to be checked against
+/// the text with [`naming::verify`].
+pub async fn fill_form(server: &server::Endpoint, text: &str) -> Result<Form, String> {
+    let user = format!("Document:\n<<<\n{text}\n>>>");
+    let content = complete(server, prompts::FORM_PROMPT, &user, form_schema()).await?;
+    // A cut-off answer only means that this document keeps its name.
+    Ok(serde_json::from_str(content.trim()).unwrap_or_default())
+}
+
+/// One question, one JSON answer that follows `schema`.
+async fn complete(
+    server: &server::Endpoint,
+    system: &str,
+    user: &str,
+    schema: serde_json::Value,
+) -> Result<String, String> {
     let body = json!({
         "messages": [
-            { "role": "system", "content": prompts::ROUTER_PROMPT },
-            { "role": "user", "content": format!("Folder: {context}\n\nRequest: {request}") }
+            { "role": "system", "content": system },
+            { "role": "user", "content": user }
         ],
         "temperature": 0.1,
         "max_tokens": 200,
         "chat_template_kwargs": { "enable_thinking": false },
         "response_format": {
             "type": "json_schema",
-            "json_schema": { "name": "route", "schema": route_schema() }
+            "json_schema": { "name": "answer", "schema": schema }
         }
     });
     let resp = reqwest::Client::new()
         .post(format!("{}/v1/chat/completions", server.url))
         .bearer_auth(&server.key)
         .json(&body)
-        .timeout(Duration::from_secs(90))
+        .timeout(Duration::from_secs(180))
         .send()
         .await
         .map_err(|e| format!("couldn't reach the AI model: {e}"))?;
@@ -97,11 +135,10 @@ pub async fn route(
         .json()
         .await
         .map_err(|e| format!("the AI model's reply wasn't readable: {e}"))?;
-    let content = value["choices"][0]["message"]["content"]
+    Ok(value["choices"][0]["message"]["content"]
         .as_str()
         .unwrap_or_default()
-        .to_string();
-    Ok((parse_route(&content)?, content))
+        .to_string())
 }
 
 #[cfg(test)]
