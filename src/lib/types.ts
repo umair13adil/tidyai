@@ -82,13 +82,17 @@ export interface Suggestion {
 export interface PlanGroup {
   folder: string;
   count: number;
-  /** A few example files, shown when the group is expanded. */
-  samples: { name: string; note?: string }[];
+  /** Every file in the group. */
+  items: PlanItem[];
 }
 
-export interface NameClash {
-  from: string;
-  to: string;
+export interface PlanItem {
+  /** Which change this is, for leaving it out. Missing in read-only lists. */
+  step?: number;
+  name: string;
+  note?: string;
+  /** The name it wanted was taken, so it gets a number. */
+  clash: boolean;
 }
 
 export interface PlanPreview {
@@ -104,7 +108,6 @@ export interface PlanPreview {
   before: { name: string; size: string }[];
   beforeTotal: number;
   groups: PlanGroup[];
-  clashes: NameClash[];
 }
 
 export interface RunResult {
@@ -112,6 +115,8 @@ export interface RunResult {
   moved: number;
   newFolders: number;
   skippedInUse: number;
+  /** The user stopped it before it finished. */
+  stopped: boolean;
   folderName: string;
 }
 
@@ -170,7 +175,7 @@ export interface AllowedFolder {
 
 export interface Settings {
   folders: AllowedFolder[];
-  crashReports: boolean;
+  /** 0 keeps history forever. */
   historyDays: number;
   historyBytes: number;
   version: string;

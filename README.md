@@ -61,7 +61,7 @@ Tidy scans the folder without the AI model and suggests what it can do. You can 
 
 ### 4. Preview every change before anything happens
 
-Each plan is shown in full before it runs. Name clashes get a number instead of overwriting, and nothing is ever deleted.
+Each plan is shown in full before it runs. Untick any file you want to leave alone. When names clash, Tidy adds a number or skips the file, whichever you choose. It never overwrites and nothing is ever deleted.
 
 <p align="center"><img src="docs/screenshots/preview.png" alt="Preview: move 25 files into 7 new folders, before and after" width="820"></p>
 

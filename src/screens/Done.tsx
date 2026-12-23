@@ -63,11 +63,11 @@ export function Done({ result, folder, onPreview, onHistory }: Props) {
         <h1 className="h1" style={{ fontSize: 28, outline: "none" }} ref={headingRef} tabIndex={-1}>
           {undone
             ? "Undone. Files are back where they were."
-            : `${verb} ${countOf(result.moved, "file")}${result.newFolders > 0 ? ` into ${countOf(result.newFolders, "folder")}` : ""}.`}
+            : `${result.stopped ? "Stopped. " : ""}${verb} ${countOf(result.moved, "file")}${result.newFolders > 0 ? ` into ${countOf(result.newFolders, "folder")}` : ""}.`}
         </h1>
         {!undone && result.skippedInUse > 0 && (
           <p className="muted">
-            {result.skippedInUse} files couldn’t be moved and were left where they were. History shows why.
+            {countOf(result.skippedInUse, "file")} couldn’t be changed and {result.skippedInUse === 1 ? "was" : "were"} left as {result.skippedInUse === 1 ? "it was" : "they were"}. History shows why.
           </p>
         )}
         {error && (

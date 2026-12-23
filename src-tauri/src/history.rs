@@ -102,6 +102,8 @@ pub struct RunResult {
     pub new_folders: u64,
     pub skipped_in_use: u64,
     pub folder_name: String,
+    /// The user stopped the run before every step was done.
+    pub stopped: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -238,18 +240,27 @@ impl Store {
 
     /// Run `steps` one by one, journaling each before it runs. A step that fails
     /// (a file in use, a name taken since the preview) is skipped and the rest go on.
+    ///
+    /// `on_step` gets the number of steps done so far. The run stops cleanly when it
+    /// returns false: what was done stays done, and can be undone like any run.
     pub fn apply(
         &self,
         policy: &Policy,
         mut meta: RunMeta,
         steps: &[Step],
+        mut on_step: impl FnMut(usize) -> bool,
     ) -> io::Result<RunResult> {
         meta.id = self.new_id();
         meta.status = RunStatus::Running;
         self.write_meta(&meta)?;
 
         let (mut moved, mut skipped, mut folders) = (0, 0, 0);
+        let mut stopped = false;
         for (i, step) in steps.iter().enumerate() {
+            if !on_step(i) {
+                stopped = true;
+                break;
+            }
             self.append(
                 &meta.id,
                 &StepLine {
@@ -292,7 +303,8 @@ impl Store {
         if skipped > 0 {
             summary.push_str(&format!(", {skipped} skipped"));
         }
-        meta.trace.push(trace("Applied", summary));
+        let label = if stopped { "Stopped" } else { "Applied" };
+        meta.trace.push(trace(label, summary));
         self.write_meta(&meta)?;
         Ok(RunResult {
             run_id: meta.id.clone(),
@@ -300,6 +312,7 @@ impl Store {
             new_folders: folders,
             skipped_in_use: skipped,
             folder_name: meta.folder_name.clone(),
+            stopped,
         })
     }
 
@@ -421,6 +434,27 @@ impl Store {
                 format!("Tidy closed during this run. {} done", meta.moved),
             ));
             self.write_meta(&meta)?;
+        }
+        Ok(())
+    }
+
+    /// Delete the records of runs older than `days`. Those runs can no longer be
+    /// undone. Zero keeps everything.
+    pub fn prune(&self, days: u32) -> io::Result<()> {
+        if days == 0 {
+            return Ok(());
+        }
+        let oldest = now().saturating_sub(u64::from(days) * 86_400);
+        let entries = match fs::read_dir(&self.root) {
+            Ok(e) => e,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        for entry in entries.flatten() {
+            let id = entry.file_name().to_string_lossy().to_string();
+            if self.read_meta(&id).is_ok_and(|m| m.started_at < oldest) {
+                fs::remove_dir_all(entry.path())?;
+            }
         }
         Ok(())
     }
@@ -550,7 +584,9 @@ mod tests {
                 to: folder.join("PDFs").join("b.pdf"),
             },
         ];
-        let result = store.apply(&policy, meta(&folder), &steps).unwrap();
+        let result = store
+            .apply(&policy, meta(&folder), &steps, |_| true)
+            .unwrap();
         assert_eq!(
             (result.moved, result.skipped_in_use, result.new_folders),
             (2, 1, 1)
@@ -594,7 +630,9 @@ mod tests {
             },
         ];
         let policy = Policy::new(vec![folder.clone()]);
-        let run = store.apply(&policy, meta(&folder), &steps).unwrap();
+        let run = store
+            .apply(&policy, meta(&folder), &steps, |_| true)
+            .unwrap();
         (base, folder, store, run.run_id)
     }
 
@@ -609,6 +647,44 @@ mod tests {
         meta.status = RunStatus::Running;
         meta.moved = 0;
         store.write_meta(&meta).unwrap();
+    }
+
+    #[test]
+    fn a_stopped_run_can_be_undone() {
+        let (base, folder, store, id) = sorted("stop");
+        store.undo(&id).unwrap();
+        fs::write(folder.join("b.pdf"), b"b").unwrap();
+        let steps = ["a.pdf", "b.pdf"].map(|n| Step::Move {
+            from: folder.join(n),
+            to: folder.join("PDFs").join(n),
+        });
+        let policy = Policy::new(vec![folder.clone()]);
+        let run = store
+            .apply(&policy, meta(&folder), &steps, |done| done < 1)
+            .unwrap();
+        let b_left = folder.join("b.pdf").exists();
+        let undo = store.undo(&run.run_id).unwrap();
+        fs::remove_dir_all(&base).unwrap();
+        assert!(run.stopped && b_left);
+        assert_eq!((run.moved, undo.restored), (1, 1));
+    }
+
+    #[test]
+    fn prune_removes_only_old_runs() {
+        let (base, _, store, old) = sorted("prune");
+        let mut m = store.read_meta(&old).unwrap();
+        m.started_at = now() - 91 * 86_400;
+        store.write_meta(&m).unwrap();
+        m.id = "run-new".into();
+        m.started_at = now() - 89 * 86_400;
+        store.write_meta(&m).unwrap();
+        store.prune(0).unwrap();
+        let all = store.list(1).unwrap().len();
+        store.prune(90).unwrap();
+        let left = store.list(1).unwrap();
+        fs::remove_dir_all(&base).unwrap();
+        assert_eq!((all, left.len()), (2, 1));
+        assert_eq!(left[0].meta.id, "run-new");
     }
 
     #[test]

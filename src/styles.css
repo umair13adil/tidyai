@@ -794,6 +794,46 @@ a:hover {
   border-top: 1px solid var(--border);
 }
 
+.frow input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--teal);
+}
+
+.frow.off .fname {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.frow.child .meta {
+  max-width: 50%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.choice input {
+  accent-color: var(--teal);
+}
+
+.select {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+
 /* ---------- done ---------- */
 
 .done-card {
@@ -1077,4 +1117,14 @@ a:hover {
 
 .teal-icon {
   color: var(--teal);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

@@ -13,8 +13,6 @@ use std::{
     time::SystemTime,
 };
 
-type NamedNote = (String, Option<String>);
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Skill {
@@ -371,12 +369,18 @@ pub fn suggestions(dir: &Path) -> io::Result<Vec<Suggestion>> {
 
 // ------------------------------------------------------------------ plans ---
 
+/// One file in the preview.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Sample {
+pub struct Item {
+    /// Position of this change in the plan's steps. None in read-only lists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<usize>,
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The name it wanted was taken, so it gets a number.
+    pub clash: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -384,14 +388,8 @@ pub struct Sample {
 pub struct PlanGroup {
     pub folder: String,
     pub count: u64,
-    pub samples: Vec<Sample>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NameClash {
-    pub from: String,
-    pub to: String,
+    /// Every file in the group, so nothing runs that the user could not see.
+    pub items: Vec<Item>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -415,7 +413,6 @@ pub struct Built {
     pub before: Vec<BeforeFile>,
     pub before_total: u64,
     pub groups: Vec<PlanGroup>,
-    pub clashes: Vec<NameClash>,
     #[serde(skip)]
     pub plan: Plan,
 }
@@ -445,7 +442,6 @@ fn build(dir: &Path, skill: Skill, files: &[FileInfo]) -> Built {
             .collect(),
         before_total: files.len() as u64,
         groups: Vec::new(),
-        clashes: Vec::new(),
         plan: Plan {
             summary: String::new(),
             steps: Vec::new(),
@@ -471,9 +467,11 @@ fn build(dir: &Path, skill: Skill, files: &[FileInfo]) -> Built {
             built.groups.push(PlanGroup {
                 folder: heading,
                 count: sorted.len() as u64,
-                samples: sorted
+                items: sorted
                     .iter()
-                    .map(|f| Sample {
+                    .map(|f| Item {
+                        step: None,
+                        clash: false,
                         name: f.name.clone(),
                         note: Some(if skill == Skill::LargestFiles {
                             human_bytes(f.size)
@@ -487,7 +485,7 @@ fn build(dir: &Path, skill: Skill, files: &[FileInfo]) -> Built {
         }
         Skill::SortByType | Skill::GroupByMonth => {
             let mut planner = Planner::new(dir);
-            let mut groups: BTreeMap<String, Vec<(String, Option<String>)>> = BTreeMap::new();
+            let mut groups: BTreeMap<String, Vec<Item>> = BTreeMap::new();
             for f in files {
                 let folder = match skill {
                     Skill::SortByType => match category(&f.name) {
@@ -500,20 +498,20 @@ fn build(dir: &Path, skill: Skill, files: &[FileInfo]) -> Built {
                 planner.ensure_folder(&target_dir);
                 let target = planner.free_name(&target_dir, &f.name);
                 let new_name = target.file_name().unwrap().to_string_lossy().to_string();
-                let note = (new_name != f.name).then(|| "renamed".to_string());
-                if note.is_some() {
-                    built.clashes.push(NameClash {
-                        from: f.name.clone(),
-                        to: format!("{folder}/{new_name}"),
-                    });
-                }
+                let clash = new_name != f.name;
+                let item = Item {
+                    step: Some(planner.steps.len()),
+                    name: new_name,
+                    note: clash.then(|| format!("was {}", f.name)),
+                    clash,
+                };
                 planner.steps.push(Step::Move {
                     from: f.path.clone(),
                     to: target,
                 });
-                groups.entry(folder).or_default().push((new_name, note));
+                groups.entry(folder).or_default().push(item);
             }
-            let mut ordered: Vec<(String, Vec<NamedNote>)> = groups.into_iter().collect();
+            let mut ordered: Vec<(String, Vec<Item>)> = groups.into_iter().collect();
             if skill == Skill::SortByType {
                 ordered.sort_by_key(|(k, _)| CATEGORY_ORDER.iter().position(|c| c == k));
             } else {
@@ -523,7 +521,7 @@ fn build(dir: &Path, skill: Skill, files: &[FileInfo]) -> Built {
                 .into_iter()
                 .map(|(folder, items)| PlanGroup {
                     count: items.len() as u64,
-                    samples: sample(&items),
+                    items,
                     folder,
                 })
                 .collect();
@@ -557,11 +555,16 @@ fn build(dir: &Path, skill: Skill, files: &[FileInfo]) -> Built {
                 }
                 let target = planner.free_name(dir, &wanted);
                 let new_name = target.file_name().unwrap().to_string_lossy().to_string();
+                items.push(Item {
+                    step: Some(planner.steps.len()),
+                    clash: new_name != wanted,
+                    name: new_name.clone(),
+                    note: Some(format!("was {}", f.name)),
+                });
                 planner.steps.push(Step::Rename {
                     path: f.path.clone(),
-                    new_name: new_name.clone(),
+                    new_name,
                 });
-                items.push((new_name, Some(format!("was {}", f.name))));
             }
             built.moves = planner.moves();
             built.unchanged = files.len() as u64 - built.moves;
@@ -570,7 +573,7 @@ fn build(dir: &Path, skill: Skill, files: &[FileInfo]) -> Built {
                 built.groups.push(PlanGroup {
                     folder: "Screenshots".into(),
                     count: items.len() as u64,
-                    samples: sample(&items),
+                    items,
                 });
             }
             built.plan = Plan {
@@ -582,22 +585,26 @@ fn build(dir: &Path, skill: Skill, files: &[FileInfo]) -> Built {
     built
 }
 
-fn sample(items: &[(String, Option<String>)]) -> Vec<Sample> {
-    let mut out: Vec<Sample> = items
+/// The plan's steps minus the ones the user unticked, and minus folders that no
+/// remaining step needs.
+pub fn without(steps: &[Step], excluded: &HashSet<usize>) -> Vec<Step> {
+    let kept: Vec<&Step> = steps
         .iter()
-        .take(3)
-        .map(|(name, note)| Sample {
-            name: name.clone(),
-            note: note.clone(),
+        .enumerate()
+        .filter(|(i, _)| !excluded.contains(i))
+        .map(|(_, s)| s)
+        .collect();
+    let used: HashSet<&Path> = kept
+        .iter()
+        .filter_map(|s| match s {
+            Step::Move { to, .. } => to.parent(),
+            _ => None,
         })
         .collect();
-    if items.len() > 3 {
-        out.push(Sample {
-            name: format!("{} more", thousands(items.len() as u64 - 3)),
-            note: None,
-        });
-    }
-    out
+    kept.into_iter()
+        .filter(|s| !matches!(s, Step::CreateFolder { path } if !used.contains(path.as_path())))
+        .cloned()
+        .collect()
 }
 
 /// Tracks names already taken on disk or earlier in the plan, so no step ever
@@ -716,13 +723,52 @@ mod tests {
         assert_eq!(built.moves, 3);
         assert_eq!(built.unchanged, 1, "the file with no extension stays");
         assert_eq!(built.new_folders, 2, "PDFs already exists");
-        assert_eq!(built.clashes.len(), 1);
-        assert_eq!(built.clashes[0].to, "PDFs/a (2).pdf");
+        let clashes: Vec<&Item> = built
+            .groups
+            .iter()
+            .flat_map(|g| &g.items)
+            .filter(|i| i.clash)
+            .collect();
+        assert_eq!(clashes.len(), 1);
+        assert_eq!(clashes[0].name, "a (2).pdf");
+        assert_eq!(clashes[0].note.as_deref(), Some("was a.pdf"));
         assert_eq!(built.groups[0].folder, "Images");
         assert!(built.plan.steps.iter().any(|s| matches!(
             s,
             Step::Move { to, .. } if to.ends_with("PDFs/a (2).pdf")
         )));
+    }
+
+    #[test]
+    fn preview_lists_every_file_and_leaves_out_unticked_ones() {
+        let names: Vec<String> = (0..50)
+            .map(|i| format!("{i}.pdf"))
+            .chain(["one.zip".to_string()])
+            .collect();
+        let dir = folder(
+            "full",
+            &names.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+        let built = build_for(&dir, Skill::SortByType).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(built.groups[0].items.len(), 50);
+        // Every item points at the step that moves that file.
+        for g in &built.groups {
+            for item in &g.items {
+                let Step::Move { to, .. } = &built.plan.steps[item.step.unwrap()] else {
+                    panic!("not a move");
+                };
+                assert!(to.ends_with(Path::new(&g.folder).join(&item.name)));
+            }
+        }
+        let zip = built.groups[1].items[0].step.unwrap();
+        let kept = without(&built.plan.steps, &HashSet::from([zip]));
+        assert_eq!(kept.len(), 51, "one folder and 50 moves");
+        assert!(
+            !kept
+                .iter()
+                .any(|s| matches!(s, Step::CreateFolder { path } if path.ends_with("Archives")))
+        );
     }
 
     #[test]
