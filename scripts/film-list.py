@@ -29,15 +29,15 @@ GENRES = [
     ("western",),
     ("war film", "anti-war", "war drama", "war comedy"),
     ("fantasy", "fairy tale", "sword and sorcery"),
-    ("musical",),
     ("mystery", "whodunit", "detective"),
     ("crime", "gangster", "heist", "mafia", "film noir", "neo-noir", "police"),
     ("thriller", "suspense", "spy film"),
     ("action", "martial arts", "superhero", "kung fu"),
     ("adventure", "swashbuckler", "pirate"),
-    ("romance", "romantic", "love story"),
     ("comedy", "comedic", "parody", "satir", "mockumentary"),
+    ("romance", "romantic", "love story"),
     ("family", "children"),
+    ("musical",),
     ("drama", "melodrama", "biographical", "historical", "coming-of-age"),
 ]
 

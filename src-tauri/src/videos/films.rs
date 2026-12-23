@@ -16,6 +16,7 @@ const LIST: &[u8] = include_bytes!("films.tsv.gz");
 
 /// In the order of the bits in the list. A film goes to the folder of the first
 /// genre it has, so the ones that say most about a film come first.
+/// Musical is late because most Indian films have it.
 pub const GENRES: [&str; 17] = [
     "Animation",
     "Documentary",
@@ -24,15 +25,15 @@ pub const GENRES: [&str; 17] = [
     "Western",
     "War",
     "Fantasy",
-    "Musical",
     "Mystery",
     "Crime",
     "Thriller",
     "Action",
     "Adventure",
-    "Romance",
     "Comedy",
+    "Romance",
     "Family",
+    "Musical",
     "Drama",
 ];
 
@@ -155,7 +156,7 @@ mod tests {
     fn finds_films_by_title_and_year() {
         let mut gz = GzEncoder::new(Vec::new(), Compression::fast());
         gz.write_all(
-            "The Long Night\t2021\t4\nThe Long Night\t1947\t65536\nAmélie & Co\t2001\t24576\n"
+            "The Long Night\t2021\t4\nThe Long Night\t1947\t65536\nAmélie & Co\t2001\t12288\n"
                 .as_bytes(),
         )
         .unwrap();
@@ -177,7 +178,7 @@ mod tests {
             [Some(2021), Some(1947), None, None, Some(2001), None]
         );
         assert_eq!(got[0].as_ref().unwrap().genres(), ["Horror"]);
-        assert_eq!(got[4].as_ref().unwrap().genres(), ["Romance", "Comedy"]);
+        assert_eq!(got[4].as_ref().unwrap().genres(), ["Comedy", "Romance"]);
     }
 
     #[test]
