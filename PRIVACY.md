@@ -25,7 +25,7 @@ These stay on your computer, in TidyAI's own data folders:
 - your settings, the folders you added and how you like files to be named
 - the tasks you repeat and your latest requests, which you can clear or turn off in Settings
 - the AI models you downloaded
-- a short description of each picture the AI model has looked at, so it doesn't have to look again. The picture itself, its name and its folder are not stored with it. You can remove these descriptions in Images
+- a short description of each picture the AI model has looked at, with a suggested name, a group and a few search words, so it doesn't have to look again. The picture itself, its name and its folder are not stored with it. You can remove these descriptions in Images
 - a history of requests and changes, including file names and folder paths, so you can undo them. If you save descriptions or text from pictures to a file, the history includes that text
 - technical logs of the AI model
 
