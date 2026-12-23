@@ -61,7 +61,7 @@ pub struct AppState {
     plans: Mutex<BTreeMap<String, Pending>>,
     store: Store,
     /// Held while files are being changed, so an undo never overlaps a run.
-    changing: Arc<Mutex<()>>,
+    pub(crate) changing: Arc<Mutex<()>>,
     /// The folder TidyAI was opened with, until the window asks for it.
     opened: Mutex<Option<PathBuf>>,
     /// Set to stop the run in progress after its current step.

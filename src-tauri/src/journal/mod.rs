@@ -51,7 +51,8 @@ pub fn inverse(step: &Step) -> Option<Step> {
         Step::CreateFolder { .. }
         | Step::SaveCopy { .. }
         | Step::SavePdf { .. }
-        | Step::SaveText { .. } => None,
+        | Step::SaveText { .. }
+        | Step::SaveMade { .. } => None,
         Step::Move { from, to } => Some(Step::Move {
             from: to.clone(),
             to: from.clone(),
