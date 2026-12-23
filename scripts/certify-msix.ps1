@@ -19,5 +19,5 @@ foreach ($t in $Result.REQUIREMENTS.REQUIREMENT.TEST) {
   Write-Host ("{0,-10} {1}{2}" -f $Outcome, $t.NAME, $(if ($t.OPTIONAL -eq "TRUE") { " (optional)" }))
   if ($Outcome -ne "PASS") { $t.MESSAGES.MESSAGE | ForEach-Object { Write-Host "           $($_.TEXT)" } }
 }
-Write-Host "Overall: $($Result.OVERALL_RESULT)"
+Write-Host "::notice title=Windows App Certification Kit::$($Result.OVERALL_RESULT)"
 if ($Result.OVERALL_RESULT -eq "FAIL") { throw "Certification failed" }
