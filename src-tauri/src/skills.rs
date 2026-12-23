@@ -40,6 +40,8 @@ pub enum Skill {
     OldestFiles,
     /// Anything done on the Images screen. Planned in `pictures`, never suggested.
     Pictures,
+    /// Anything done on the Videos screen. Planned in `videos`, never suggested.
+    Videos,
 }
 
 impl Skill {
@@ -71,6 +73,7 @@ impl Skill {
             Skill::LargestFiles => "Largest files",
             Skill::OldestFiles => "Oldest files",
             Skill::Pictures => "Images",
+            Skill::Videos => "Videos",
         }
     }
 
@@ -89,6 +92,7 @@ impl Skill {
             Skill::LargestFiles => "largest_files",
             Skill::OldestFiles => "oldest_files",
             Skill::Pictures => "pictures",
+            Skill::Videos => "videos",
         }
     }
 
@@ -103,12 +107,13 @@ impl Skill {
 
 /// Folders where TidyAI puts files for the user to check, and its edited pictures.
 /// Nothing in them is suggested again.
-const SET_ASIDE: [&str; 5] = [
+const SET_ASIDE: [&str; 6] = [
     REVIEW_FOLDER,
     INSTALLERS_FOLDER,
     pictures::COPIES,
     pictures::SIMILAR,
     pictures::BLURRY,
+    crate::videos::SHORT,
 ];
 
 /// Looks through a folder and all its subfolders.
@@ -825,7 +830,7 @@ pub fn build(scan: &Scan, skill: Skill) -> Built {
                 steps: planner.steps,
             };
         }
-        Skill::RenameByContent | Skill::FindDuplicates | Skill::Pictures => {}
+        Skill::RenameByContent | Skill::FindDuplicates | Skill::Pictures | Skill::Videos => {}
         Skill::RenameScreenshots => {
             let mut planner = Planner::new(dir);
             let mut items = Vec::new();

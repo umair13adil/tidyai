@@ -130,7 +130,7 @@ pub fn rank(scan: &Scan, list: &mut [Suggestion], habits: &[Skill]) {
             Skill::GroupByMonth => 32,
             Skill::LargestFiles => 20,
             Skill::OldestFiles => 15,
-            Skill::SortAllByType | Skill::GroupAllByMonth | Skill::Pictures => 10,
+            Skill::SortAllByType | Skill::GroupAllByMonth | Skill::Pictures | Skill::Videos => 10,
         };
         // What the user does often comes first, most used on top.
         let habit = habits.iter().position(|h| *h == s.id);

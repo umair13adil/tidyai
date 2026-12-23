@@ -50,6 +50,7 @@ pub fn inverse(step: &Step) -> Option<Step> {
         // New files are taken back by `executor::discard`, not by another step.
         Step::CreateFolder { .. }
         | Step::SaveCopy { .. }
+        | Step::CleanVideo { .. }
         | Step::SavePdf { .. }
         | Step::SaveText { .. } => None,
         Step::Move { from, to } => Some(Step::Move {

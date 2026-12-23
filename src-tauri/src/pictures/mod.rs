@@ -81,7 +81,9 @@ fn save_seen(app: &AppHandle) {
     let _ = with_seen(app, |s| s.save(&file));
 }
 
-async fn background<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> CmdResult<T> {
+pub(crate) async fn background<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> CmdResult<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(err)
 }
 
@@ -227,10 +229,10 @@ fn stopped(app: &AppHandle) -> bool {
 }
 
 /// While it lives, the folder recommendations leave the AI model alone.
-struct Seeing<'a>(&'a AppState);
+pub(crate) struct Seeing<'a>(&'a AppState);
 
 impl<'a> Seeing<'a> {
-    fn new(state: &'a AppState) -> Self {
+    pub(crate) fn new(state: &'a AppState) -> Self {
         state.seeing.fetch_add(1, Ordering::SeqCst);
         state.advice.interrupt();
         Self(state)

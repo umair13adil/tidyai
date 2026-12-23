@@ -163,8 +163,8 @@ impl AppState {
     /// Notes a finished task, so the app can offer it again. Never an error: the
     /// task itself worked.
     fn remember(&self, p: &Pending) {
-        // The Home screen can't repeat what was done on the Images screen.
-        if p.built.skill == Skill::Pictures {
+        // The Home screen can't repeat what was done on the Images and Videos screens.
+        if matches!(p.built.skill, Skill::Pictures | Skill::Videos) {
             return;
         }
         let now = std::time::SystemTime::now()
@@ -872,7 +872,7 @@ fn run_title(b: &Built) -> String {
         ),
         Skill::LargestFiles => format!("Found the largest files in {}", b.folder_name),
         Skill::OldestFiles => format!("Found the oldest files in {}", b.folder_name),
-        Skill::Pictures => b.title.clone(),
+        Skill::Pictures | Skill::Videos => b.title.clone(),
     }
 }
 

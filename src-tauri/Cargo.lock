@@ -4219,6 +4219,7 @@ version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
+ "flate2",
  "futures-util",
  "getrandom 0.3.4",
  "image",

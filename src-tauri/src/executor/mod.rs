@@ -37,6 +37,9 @@ pub fn apply(policy: &Policy, step: &Step) -> io::Result<()> {
                 edit: *edit,
             })
         }),
+        Step::CleanVideo { from, to } => {
+            write_new(to, |part| crate::videos::strip::save(from, part))
+        }
         Step::SavePdf { pages, to } => write_new(to, |part| {
             worker::run(&Job::SavePdf {
                 pages: pages.clone(),
