@@ -23,8 +23,8 @@ API = "https://query.wikidata.org/sparql"
 # name of one of its genres on Wikidata has one of these words.
 GENRES = [
     ("animat", "anime", "cartoon", "stop motion"),
-    ("documentar", "docu", "concert film"),
-    ("horror", "slasher", "zombie", "vampire"),
+    ("documentar", "concert film"),
+    ("horror", "slasher", "splatter", "zombie", "vampire"),
     ("science fiction", "sci-fi", "cyberpunk", "space opera", "dystopian", "kaiju"),
     ("western",),
     ("war film", "anti-war", "war drama", "war comedy"),
@@ -32,17 +32,17 @@ GENRES = [
     ("musical",),
     ("mystery", "whodunit", "detective"),
     ("crime", "gangster", "heist", "mafia", "film noir", "neo-noir", "police"),
-    ("thriller", "suspense"),
+    ("thriller", "suspense", "spy film"),
     ("action", "martial arts", "superhero", "kung fu"),
     ("adventure", "swashbuckler", "pirate"),
     ("romance", "romantic", "love story"),
-    ("comedy", "comedic", "parody", "satir"),
+    ("comedy", "comedic", "parody", "satir", "mockumentary"),
     ("family", "children"),
-    ("drama", "melodrama", "biographical", "historical"),
+    ("drama", "melodrama", "biographical", "historical", "coming-of-age"),
 ]
 
 QUERY = """
-SELECT ?film ?title (GROUP_CONCAT(DISTINCT ?g; separator="|") AS ?genres) WHERE {{
+SELECT ?film ?title ?links (GROUP_CONCAT(DISTINCT ?g; separator="|") AS ?genres) WHERE {{
   ?film wdt:P577 ?date .
   FILTER("{year}-01-01T00:00:00Z"^^xsd:dateTime <= ?date && ?date < "{next}-01-01T00:00:00Z"^^xsd:dateTime)
   ?film wdt:P31/wdt:P279* wd:Q11424 ; wikibase:sitelinks ?links ; wdt:P136 ?genre .
@@ -50,12 +50,17 @@ SELECT ?film ?title (GROUP_CONCAT(DISTINCT ?g; separator="|") AS ?genres) WHERE 
   ?genre rdfs:label ?g . FILTER(LANG(?g) = "en")
   {{ ?film rdfs:label ?title . FILTER(LANG(?title) IN ("en", "mul")) }}
   UNION {{ ?film wdt:P1476 ?title }}
-}} GROUP BY ?film ?title
+}} GROUP BY ?film ?title ?links
+"""
+
+# Wikidata often says that a film is animated in what it is, not in its genre.
+ANIMATED = """
+SELECT DISTINCT ?film WHERE { ?film wdt:P31/wdt:P279* wd:Q202866 ; wikibase:sitelinks ?links . FILTER(?links >= 2) }
 """
 
 
-def ask(year):
-    query = urllib.parse.urlencode({"query": QUERY.format(year=year, next=year + 1)})
+def ask(query):
+    query = urllib.parse.urlencode({"query": query})
     request = urllib.request.Request(
         API,
         data=query.encode(),
@@ -66,34 +71,37 @@ def ask(year):
             with urllib.request.urlopen(request, timeout=90) as answer:
                 return json.load(answer)["results"]["bindings"]
         except (OSError, json.JSONDecodeError) as error:
-            print(f"{year}: {error}")
+            print(error)
             time.sleep(10 * 2**attempt)
-    raise SystemExit(f"No answer for {year}")
+    raise SystemExit("Wikidata gave no answer. Try again later.")
 
 
 def bits(genres):
-    names = genres.lower().split("|")
+    # Films with actors and drawn effects, such as Avatar, are not animated films.
+    names = [n for n in genres.lower().split("|") if not n.startswith("live-action")]
     return sum(1 << i for i, words in enumerate(GENRES) if any(w in n for n in names for w in words))
 
 
 def main():
+    animated = {row["film"]["value"] for row in ask(ANIMATED)}
     # A film can have several release dates. The first is the one people write.
-    first, genres, titles = {}, collections.Counter(), collections.defaultdict(set)
+    first, genres, links = {}, collections.Counter(), {}
+    titles = collections.defaultdict(set)
     for year in range(1900, datetime.date.today().year + 1):
-        for row in ask(year):
+        for row in ask(QUERY.format(year=year, next=year + 1)):
             film = row["film"]["value"]
             first.setdefault(film, year)
-            genres[film] |= bits(row["genres"]["value"])
+            genres[film] |= bits(row["genres"]["value"]) | (film in animated)
+            links[film] = int(row["links"]["value"])
             titles[film].add(" ".join(row["title"]["value"].split()))
         print(year, len(first))
-    lines = {
-        (title, first[film], genres[film])
-        for film in first
-        if genres[film]
-        for title in titles[film]
-        if title
-    }
-    text = "".join(f"{t}\t{y}\t{g}\n" for t, y, g in sorted(lines))
+    # Of films with the same title and year, the one with most articles is kept.
+    lines = {}
+    for film in sorted(first, key=lambda f: (links[f], f)):
+        for title in titles[film]:
+            if title and genres[film]:
+                lines[title, first[film]] = genres[film]
+    text = "".join(f"{t}\t{y}\t{g}\n" for (t, y), g in sorted(lines.items()))
     # Without a time inside, the same list gives the same file.
     OUT.write_bytes(gzip.compress(text.encode(), 9, mtime=0))
     print(f"{len(lines):,} lines, {OUT.stat().st_size:,} bytes")

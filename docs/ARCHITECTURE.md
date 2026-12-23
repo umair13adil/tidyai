@@ -46,6 +46,7 @@ Taking files out of subfolders is only recommended when most of them have names 
 | `journal` | Append-only log of operations, used for undo |
 | `tools` | Built-in capabilities: organize, rename, find duplicates and large files, summarize |
 | `pictures` | The Images screen: listing and thumbnails, edits (`edit`), plans (`plan`), the vision model (`vision`) and the separate process that decodes pictures (`worker`) |
+| `videos` | The Videos screen: what a file's headers say (`facts`), kinds of videos and film names (`kinds`), the built-in film list (`films`), suggestions (`list`), copies without private details (`strip`) |
 
 ## Pictures
 
@@ -53,6 +54,14 @@ Taking files out of subfolders is only recommended when most of them have names 
 - Edits never change the original. `SaveCopy`, `SavePdf` and `SaveText` steps write new files, never over an existing one, and undo moves them to the Recycle Bin or Trash.
 - The vision model is Qwen3.5 2B with its image projector (`models::EYES`). Only one llama-server runs at a time: `ai.rs` switches between the text model and the vision model.
 - The model describes a picture; Rust turns that into safe names and folders. Descriptions are kept in `pictures.json` by file fingerprint, without names or paths.
+
+## Videos
+
+- Rust reads only the headers of MP4, MOV, MKV, WebM and AVI files, so a folder of large films lists quickly. The kind of a video comes from its name, length and headers.
+- The app window plays, previews and converts videos with its own codecs (WebCodecs and the `mediabunny` package). No ffmpeg is shipped, so what can be converted depends on the system. AVI and WMV files are listed and sorted, but have no preview.
+- Converted copies are new files saved through the `SaveMade` step. The original never changes.
+- For a description, the vision model looks at one picture made of four stills. Descriptions are kept in `videos.json` by file fingerprint, without names or paths.
+- Genres and years of films come from `videos/films.tsv.gz`, a list made from Wikidata (CC0) by `scripts/film-list.py`. Nothing is looked up online. Run the script before a release to add new films.
 
 ## Model runtime
 

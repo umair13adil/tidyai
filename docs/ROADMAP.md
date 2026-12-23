@@ -32,6 +32,13 @@
 - [ ] Remove the background of a picture (needs one more model)
 - [ ] HEIC photos on Linux
 
+## v1.3: Videos
+- [x] Detect what kind of videos a folder holds, and suggest what fits
+- [x] Film mode: sort by genre, year or decade with a built-in film list, and clean up names
+- [x] Describe, name and find videos with the local vision model
+- [x] Edited copies: smaller, Full HD, MP4, no sound, sound only, no private details
+- [ ] Previews of AVI and WMV files
+
 ## Later
 - Signed installers and auto-update
 - Translations
