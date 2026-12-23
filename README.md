@@ -91,7 +91,15 @@ Images works on a folder of pictures. A small vision model on your computer can 
 
 <p align="center"><img src="docs/screenshots/images.png" alt="Images: a folder of photos with buttons to rename, sort, describe and copy text" width="820"></p>
 
-### 9. Settings
+### 9. Videos
+
+Videos works out what is in a folder: phone and camera clips, videos from chats, screen recordings, meetings, TV shows, films or lessons. It reads names and the details inside each file, so this is quick and needs no AI model. It then suggests what fits, such as sorting phone clips by month or episodes by show and season.
+
+A folder of films opens in film mode: sort by genre, release year or decade, and turn `The.Long.Night.2021.1080p.x264.mkv` into `The Long Night (2021).mkv`. Subtitles move along. Years and genres come from a list of films inside TidyAI, made from [Wikidata](https://www.wikidata.org), so no film name goes online.
+
+The vision model can name, sort, describe and find videos by a few stills from each. TidyAI can also save smaller, Full HD, MP4 or silent copies, only the sound, or a copy without the location and camera details. It uses the video support of your system: AVI and WMV files are listed but can't be opened, and iPhone HEVC videos need the HEVC extension on some Windows PCs.
+
+### 10. Settings
 
 Change the model, import a `.gguf` file, manage folders and clear history.
 

@@ -341,7 +341,7 @@ pub fn suggest(videos: &[VideoFile], can_see: bool) -> Vec<Suggestion> {
     } else if films.len() >= 3 {
         let reason = format!("There are {} here", n(&films, "film"));
         add(
-            300 + films.len(),
+            395 + films.len(),
             "Sort films by decade",
             reason,
             Action::FilmsByDecade,
@@ -401,14 +401,18 @@ pub fn suggest(videos: &[VideoFile], can_see: bool) -> Vec<Suggestion> {
         .filter(|v| loose(v) && v.kind != Kind::Other)
         .map(|v| v.kind)
         .collect();
-    if kinds.len() >= 2 {
+    // Films and shows have better suggestions of their own.
+    let mixed_up = kinds
+        .iter()
+        .any(|k| !matches!(k, Kind::Film | Kind::Episode));
+    if kinds.len() >= 2 && mixed_up {
         let mixed = pick(&|v| loose(v) && v.kind != Kind::Other);
         let reason = format!("This folder mixes {} kinds of video", kinds.len());
         add(350, "Sort by kind of video", reason, Action::ByKind, mixed);
     }
     let unnamed = pick(&wants_name);
     if can_see && !unnamed.is_empty() {
-        let reason = format!("{} have names that say nothing", n(&unnamed, "video"));
+        let reason = format!("{} with a name that says nothing", n(&unnamed, "video"));
         add(
             220 + unnamed.len(),
             "Name videos by what they show",
@@ -419,7 +423,7 @@ pub fn suggest(videos: &[VideoFile], can_see: bool) -> Vec<Suggestion> {
     }
     let short = pick(&|v| v.facts.seconds.is_some_and(|s| s < SHORT_SECONDS));
     if !short.is_empty() {
-        let reason = format!("{} last less than 3 seconds", n(&short, "video"));
+        let reason = format!("{} under 3 seconds long", n(&short, "video"));
         add(
             120,
             "Set very short videos aside",
@@ -439,7 +443,7 @@ pub fn suggest(videos: &[VideoFile], can_see: bool) -> Vec<Suggestion> {
     }
     let placed = pick(&|v| v.facts.has_location && strip::supports(&v.file.path));
     if !placed.is_empty() {
-        let reason = format!("{} say where they were recorded", n(&placed, "video"));
+        let reason = format!("{} with the place stored inside", n(&placed, "video"));
         add(
             110,
             "Make copies without the location",

@@ -11,12 +11,14 @@ TidyAI looks inside folders you choose. It reads file names, sizes, dates and ty
 - **Renaming documents by content.** It reads the text at the start of PDFs and scans. The text is not kept, but the new names are based on it.
 - **Finding identical copies.** It compares the contents of files, for duplicates and folder reports. The contents are not kept.
 - **Working with pictures.** In Images, it opens the pictures in the folder you choose to show them, find blurry or similar ones and make the edited copies you ask for. It also reads the details saved in a photo, such as the date, the camera and whether there is a location. When you use an AI tool there, the AI model on your computer looks at the pictures and describes what they show, including any text in them. It does not recognize who people are.
+- **Working with videos.** In Videos, it opens the videos in the folder you choose to show stills, work out what kind of videos they are and make the copies you ask for. It also reads the details saved in a video, such as the date, the camera and whether there is a location. When you use an AI tool there, the AI model on your computer looks at a few stills from each video and describes what they show. The sound is not analyzed.
+- **Recognizing films.** It compares the names of film files with a list of films that comes with TidyAI, to find their year and genre. This happens on your computer, and film names are not sent anywhere.
 
 To find AI models you already have, it looks in the model folders of other AI apps, such as Ollama and LM Studio. If there is no model there, or when you ask it to search, it also looks through the folder and file names in your user folder and on your PC's built-in drives. It opens only the AI model files it finds, and keeps no list of the rest. All of this happens on your computer.
 
 ## The AI model
 
-Typed requests are read by an AI model that runs on your computer. Pictures are looked at by a model on your computer too. Your requests, file names, pictures and files are not sent to an online AI service. The model can be wrong, so TidyAI shows a preview before it changes anything.
+Typed requests are read by an AI model that runs on your computer. Pictures and stills from videos are looked at by a model on your computer too. Your requests, file names, pictures, videos and files are not sent to an online AI service. The model can be wrong, so TidyAI shows a preview before it changes anything.
 
 ## What TidyAI stores
 
@@ -26,12 +28,15 @@ These stay on your computer, in TidyAI's own data folders:
 - the tasks you repeat and your latest requests, which you can clear or turn off in Settings
 - the AI models you downloaded
 - a short description of each picture the AI model has looked at, with a suggested name, a group and a few search words, so it doesn't have to look again. The picture itself, its name and its folder are not stored with it. You can remove these descriptions in Images
-- a history of requests and changes, including file names and folder paths, so you can undo them. If you save descriptions or text from pictures to a file, the history includes that text
+- the same kind of description for each video the AI model has looked at. You can remove these in Videos
+- a history of requests and changes, including file names and folder paths, so you can undo them. If you save descriptions or text from pictures or videos to a file, the history includes that text
 - technical logs of the AI model
 
 You can clear history, or choose how long it is kept, in Settings. If you installed TidyAI from the Microsoft Store, uninstalling it removes its app data. Your own files are never removed.
 
 Edited pictures are saved as new files in a “TidyAI copies” folder inside the folder you chose, and the originals stay as they are. An edited copy can still hold the photo's hidden details, such as its location, unless you use “Remove private details”.
+
+Edited videos go to the same folder. Smaller, converted and silent copies are made without the location, date and camera of the original.
 
 ## Folder reports
 
@@ -39,7 +44,7 @@ A folder report is saved only where you choose, and TidyAI never sends it anywhe
 
 ## When TidyAI goes online
 
-TidyAI goes online only to download an AI model, after you ask for it. The AI tools for pictures need a model of their own. The files come from [Hugging Face](https://huggingface.co/privacy), which receives your IP address and the name of the model, as any website you download from does.
+TidyAI goes online only to download an AI model, after you ask for it. The AI tools for pictures and videos need a model of their own. The files come from [Hugging Face](https://huggingface.co/privacy), which receives your IP address and the name of the model, as any website you download from does.
 
 Links in the app, such as "Report a problem", open in your browser. A report is a public GitHub issue that you write and send yourself. [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement) covers it.
 

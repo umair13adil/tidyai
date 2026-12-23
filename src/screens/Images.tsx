@@ -468,7 +468,7 @@ function Tile({ picture: p, selected, onToggle, onOpen }: TileProps) {
   );
 }
 
-function GetVision({ vision }: { vision: ReturnType<typeof useVision> }) {
+export function GetVision({ vision, what = "pictures" }: { vision: ReturnType<typeof useVision>; what?: "pictures" | "videos" }) {
   const { download, downloading, error } = vision;
   const status = vision.status!;
   const left = status.totalBytes - status.downloadedBytes;
@@ -478,9 +478,9 @@ function GetVision({ vision }: { vision: ReturnType<typeof useVision> }) {
         <Icon name="eye" size={20} />
       </span>
       <div className="stack spacer" style={{ gap: 6, minWidth: 260 }}>
-        <h2 className="h2">Let TidyAI see your pictures</h2>
+        <h2 className="h2">Let TidyAI see your {what}</h2>
         <p className="small">
-          Finding, naming and sorting pictures by what they show needs a second AI model that runs on this computer. The download is {formatBytes(left)}. Organizing by date and
+          Finding, naming and sorting {what} by what they show needs a second AI model that runs on this computer. The download is {formatBytes(left)}. Organizing by date and
           editing work without it.
         </p>
         {status.lowMemory && <p className="small warn">It is made for 8 GB of memory, so it may be slow here.</p>}

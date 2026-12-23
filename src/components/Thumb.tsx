@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isVideo } from "../lib/media";
 import { thumbnail } from "../lib/pictures";
 import { Icon } from "./Icon";
 
@@ -35,8 +36,8 @@ export function Thumb({ path, max = 320, alt = "" }: { path: string; max?: numbe
   }, [path, max]);
 
   return (
-    <span className="thumb" ref={box} title={failed ? "TidyAI can’t open this picture" : undefined}>
-      {src ? <img src={src} alt={alt} draggable={false} /> : <Icon name={failed ? "alert" : "image"} size={20} />}
+    <span className="thumb" ref={box} title={failed ? `TidyAI can’t open this ${isVideo(path) ? "video" : "picture"}` : undefined}>
+      {src ? <img src={src} alt={alt} draggable={false} /> : <Icon name={isVideo(path) ? "play" : failed ? "alert" : "image"} size={20} />}
     </span>
   );
 }
