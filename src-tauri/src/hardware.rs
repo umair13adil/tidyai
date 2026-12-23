@@ -138,6 +138,14 @@ fn is_dedicated(name: &str) -> bool {
         || (n.contains("arc") && any(&[" a3", " a5", " a7", " b5", " b7", " pro "]))
 }
 
+/// The largest model file that runs at a good speed. A dedicated graphics card should
+/// hold it whole. Otherwise it is a little more than the model TidyAI recommends.
+pub fn comfortable_bytes(hw: &Hardware, rec: &CatalogModel) -> u64 {
+    let card = hw.gpu.as_ref().filter(|g| g.dedicated);
+    let on_card = card.map_or(0, |g| (g.memory_gb * 0.8 * 1e9) as u64);
+    (rec.bytes * 8 / 5).max(on_card)
+}
+
 /// The best model that leaves enough memory for other apps.
 pub fn recommend(hw: &Hardware) -> Recommendation {
     let fits = |m: &CatalogModel| hw.free_bytes.is_none_or(|free| free >= m.space_needed());

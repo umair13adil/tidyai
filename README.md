@@ -44,7 +44,7 @@ These screenshots are from the running app on Linux, using a demo Downloads fold
 
 ### 1. Use a model you already have, or download one
 
-On first launch TidyAI looks for GGUF models that are already on your computer: the llama.cpp cache (where `llama-server -hf` saves them), the Hugging Face cache, LM Studio and Ollama. If it finds one, you can use it right away or download the recommended model instead. Nothing is downloaded without asking.
+On first launch TidyAI looks for GGUF models that are already on your computer: the llama.cpp cache (where `llama-server -hf` saves them), the Hugging Face cache, LM Studio, Ollama, Jan and GPT4All. If there is none, it searches your user folder and, on Windows, the built-in drives. The best one it finds is selected, and you can pick another or download the recommended model instead. Nothing is downloaded without asking.
 
 <p align="center"><img src="docs/screenshots/welcome-found-model.png" alt="Welcome screen: TidyAI found Qwen3 4B in the llama.cpp cache and offers Use this model or Download instead" width="820"></p>
 
@@ -120,7 +120,7 @@ A plan looks like this:
 
 | Part | Today | Still to do |
 |---|---|---|
-| Model setup | ✅ Finds existing GGUF models (llama.cpp, Hugging Face, LM Studio, Ollama), resumable download with SHA-256 check, picks a smaller model under 8 GB, checks memory and graphics card, keeps several models | |
+| Model setup | ✅ Finds existing GGUF models (from other AI apps or anywhere on the drives), resumable download with SHA-256 check, picks a smaller model under 8 GB, checks memory and graphics card, keeps several models | |
 | Local model (`llm`) | ✅ Starts llama-server, routes typed requests with schema-constrained output | Multi-step requests |
 | Skills (`skills`) | ✅ Sort by type, group by month, rename screenshots, rename documents by content, move duplicates aside, largest and oldest files | Bulk rename by pattern |
 | Safety rules (`policy`) | ✅ Allowed folders with symlinks resolved, system folders and `..` blocked, name checks, step limit, checked at preview and again at apply | |

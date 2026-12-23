@@ -11,7 +11,7 @@ TidyAI looks inside folders you choose. It reads file names, sizes, dates and ty
 - **Renaming documents by content.** It reads the text at the start of PDFs and scans. The text is not kept, but the new names are based on it.
 - **Finding identical copies.** It compares the contents of files, for duplicates and folder reports. The contents are not kept.
 
-To find AI models you already have, it also looks in the model folders of llama.cpp, Hugging Face, LM Studio and Ollama. All of this happens on your computer.
+To find AI models you already have, it looks in the model folders of other AI apps, such as Ollama and LM Studio. If there is no model there, or when you ask it to search, it also looks through the folder and file names in your user folder and on your PC's built-in drives. It opens only the AI model files it finds, and keeps no list of the rest. All of this happens on your computer.
 
 ## The AI model
 
