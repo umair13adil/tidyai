@@ -11,7 +11,7 @@
 
 ## v0.2: Rename and summarize
 - [ ] Bulk rename from a plain-language pattern
-- [ ] Folder summary (size, types, oldest files)
+- [x] Folder report (size, types, ages, largest files, identical copies) that can be shared
 
 ## v0.3: Clean up
 - [ ] Duplicate finder (hash-based)

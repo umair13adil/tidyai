@@ -112,6 +112,11 @@ impl AppState {
         Policy::new(self.settings.lock().unwrap().folders.clone())
     }
 
+    pub(crate) fn has_folder(&self, path: &Path) -> bool {
+        let settings = self.settings.lock().unwrap();
+        settings.folders.iter().any(|f| f == path)
+    }
+
     /// Only folders the user added in Tidy may be read or changed.
     fn allowed_folder(&self, path: &str) -> CmdResult<PathBuf> {
         let p = PathBuf::from(path);

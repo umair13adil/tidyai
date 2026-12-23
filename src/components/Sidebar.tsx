@@ -1,7 +1,7 @@
 import { Icon, Logo, type IconName } from "./Icon";
 import { SidebarModelCard } from "./ModelStatus";
 
-export type Section = "home" | "history" | "settings";
+export type Section = "home" | "reports" | "history" | "settings";
 
 interface Props {
   section: Section;
@@ -14,6 +14,7 @@ interface Props {
 
 const items: { id: Section; label: string; icon: IconName }[] = [
   { id: "home", label: "Home", icon: "home" },
+  { id: "reports", label: "Reports", icon: "bars" },
   { id: "history", label: "History", icon: "clock" },
   { id: "settings", label: "Settings", icon: "gear" },
 ];

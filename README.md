@@ -75,7 +75,13 @@ Every request and run is saved on your computer: what you asked, which action th
 
 <p align="center"><img src="docs/screenshots/history.png" alt="History: a rename run expanded to show its trace and each rename step, plus an undone sort and a read-only search" width="820"></p>
 
-### 7. Settings
+### 7. Report on any folder, and share it
+
+Reports looks through any folder and its subfolders and shows what takes up the space, how old the files are, the largest files and how much identical copies use. It only reads, and it works without the AI model. Save the result as one web page that opens in any browser, or copy a short summary for a chat. File and folder names are left out unless you turn them on, and the folder's full path is never included.
+
+<p align="center"><img src="docs/screenshots/report.png" alt="Folder report: 646 files, 10.5 GB, the main findings and a breakdown by type, with a Save to share button" width="820"></p>
+
+### 8. Settings
 
 Change the model, import a `.gguf` file, manage folders and clear history.
 
@@ -119,7 +125,8 @@ A plan looks like this:
 | Safety rules (`policy`) | ✅ Allowed folders with symlinks resolved, `..` blocking, name checks, step limit, checked at preview and again at apply | Block system folders |
 | Execution (`executor`) | ✅ Create, move and rename without overwriting | Moves across drives |
 | History and undo (`history`, `journal`) | ✅ Saved to disk per run with the request, model choice, plan and each step; undo from History | Remove empty folders on undo |
-| Desktop UI | ✅ Welcome, folder picker, snapshot, preview, done, history, settings | Installers, signing |
+| Folder reports (`report`) | ✅ Statistics for any folder, saved as a self-contained page, names hidden by default | PDF export |
+| Desktop UI | ✅ Welcome, folder picker, snapshot, preview, done, reports, history, settings | Installers, signing |
 
 ## Download
 
@@ -179,6 +186,7 @@ tidy/
 │   │   ├── policy/         # Safety rules: allowed folders, blocked paths, limits
 │   │   ├── executor/       # Applies an approved plan step by step
 │   │   ├── journal/        # Records every action so it can be undone
+│   │   ├── report/         # Read-only folder statistics and the shareable page
 │   │   ├── tools/          # Built-in tools: organize, rename, duplicates, summary
 │   │   ├── lib.rs          # Tauri app setup and commands
 │   │   └── main.rs         # Entry point

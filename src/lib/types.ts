@@ -170,6 +170,20 @@ export interface Settings {
   version: string;
 }
 
+/** Progress of a folder report, also sent as "report-status" events. */
+export type ReportStatus =
+  | { state: "idle" }
+  | { state: "running"; folderName: string; comparing: boolean; files: number; bytes: number }
+  | { state: "ready"; folderName: string; path: string }
+  | { state: "failed"; message: string };
+
+export interface RenderedReport {
+  /** The page that gets saved and shared. */
+  html: string;
+  /** A short version for chats and email. */
+  text: string;
+}
+
 export interface LaunchInfo {
   firstRun: boolean;
   folders: AllowedFolder[];

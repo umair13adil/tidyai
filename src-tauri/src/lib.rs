@@ -9,6 +9,7 @@ pub mod journal;
 pub mod llm;
 pub mod models;
 pub mod policy;
+pub mod report;
 pub mod settings;
 pub mod skills;
 pub mod tools;
@@ -48,6 +49,7 @@ pub fn run() {
                 cache: p.cache_dir().ok(),
             };
             tauri_app.manage(app::AppState::new(paths));
+            tauri_app.manage(report::commands::ReportState::default());
             app::on_launch(tauri_app.handle());
             Ok(())
         })
@@ -76,6 +78,13 @@ pub fn run() {
             app::remove_folder,
             app::set_crash_reports,
             app::clear_history,
+            report::commands::report_status,
+            report::commands::report_choose_folder,
+            report::commands::report_start,
+            report::commands::report_close,
+            report::commands::report_render,
+            report::commands::report_save,
+            report::commands::report_reveal,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Tidy")

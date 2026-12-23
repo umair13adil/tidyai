@@ -6,6 +6,7 @@ import { Done } from "./screens/Done";
 import { History } from "./screens/History";
 import { PickFolder } from "./screens/PickFolder";
 import { Preview } from "./screens/Preview";
+import { Reports } from "./screens/Reports";
 import { Settings } from "./screens/Settings";
 import { Snapshot } from "./screens/Snapshot";
 import { Welcome } from "./screens/Welcome";
@@ -72,7 +73,9 @@ export default function App() {
   }
 
   let content;
-  if (section === "history") {
+  if (section === "reports") {
+    content = <Reports folders={folders} />;
+  } else if (section === "history") {
     content = <History />;
   } else if (section === "settings") {
     content = <Settings onFoldersChanged={refreshFolders} />;
