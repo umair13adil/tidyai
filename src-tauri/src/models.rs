@@ -1,7 +1,7 @@
 //! Model catalog and detection of GGUF files that are already on this computer.
 //!
 //! Detection only looks in the folders that common local-AI tools use for their
-//! own downloads (llama.cpp, Hugging Face, LM Studio, Ollama) plus Tidy's own
+//! own downloads (llama.cpp, Hugging Face, LM Studio, Ollama) plus TidyAI's own
 //! models folder. It reads file names, sizes and the 4-byte GGUF header, never
 //! anything else, and it never touches the user's documents.
 
@@ -13,14 +13,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// A model Tidy knows how to download.
+/// A model TidyAI knows how to download.
 #[derive(Debug, Clone, Copy)]
 pub struct CatalogModel {
     pub name: &'static str,
     pub quant: &'static str,
     pub file: &'static str,
     pub url: &'static str,
-    pub approx_bytes: u64,
+    pub bytes: u64,
+    /// Pinned, so TidyAI refuses a file that was changed after this release.
+    pub sha256: &'static str,
     pub basic: bool,
 }
 
@@ -28,8 +30,9 @@ pub const STANDARD: CatalogModel = CatalogModel {
     name: "Qwen3 4B",
     quant: "Q4_K_M",
     file: "Qwen3-4B-Q4_K_M.gguf",
-    url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
-    approx_bytes: 2_500_000_000,
+    url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af0bd68f40445458f3869b/Qwen3-4B-Q4_K_M.gguf",
+    bytes: 2_497_280_256,
+    sha256: "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
     basic: false,
 };
 
@@ -37,8 +40,9 @@ pub const SMALL: CatalogModel = CatalogModel {
     name: "Qwen3 1.7B",
     quant: "Q4_K_M",
     file: "Qwen3-1.7B-Q4_K_M.gguf",
-    url: "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
-    approx_bytes: 1_100_000_000,
+    url: "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/d7f544eead698dbd1f15126ef60b45a1e1933222/Qwen3-1.7B-Q4_K_M.gguf",
+    bytes: 1_107_409_472,
+    sha256: "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897",
     basic: true,
 };
 
@@ -62,7 +66,7 @@ pub struct FoundModel {
     pub size_bytes: u64,
     /// Which tool downloaded it, such as "llama.cpp cache".
     pub source: String,
-    /// True for the model Tidy would download for this machine anyway.
+    /// True for the model TidyAI would download for this machine anyway.
     pub recommended: bool,
 }
 
@@ -72,7 +76,7 @@ pub fn search_locations(
     cache_dir: Option<&Path>,
     app_models: &Path,
 ) -> Vec<(String, PathBuf, usize)> {
-    let mut out = vec![("Tidy".to_string(), app_models.to_path_buf(), 1)];
+    let mut out = vec![("TidyAI".to_string(), app_models.to_path_buf(), 1)];
 
     let llama_cache = env::var_os("LLAMA_CACHE")
         .map(PathBuf::from)
@@ -196,7 +200,7 @@ fn walk_gguf(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Every file Tidy can run starts with the four bytes "GGUF".
+/// Every file TidyAI can run starts with the four bytes "GGUF".
 fn is_gguf(path: &Path) -> bool {
     let mut magic = [0u8; 4];
     fs::File::open(path)

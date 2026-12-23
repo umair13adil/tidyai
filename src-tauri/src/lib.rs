@@ -1,4 +1,4 @@
-//! Tidy core: Tauri setup and the commands the UI can call.
+//! TidyAI core: Tauri setup and the commands the UI can call.
 
 pub mod agent;
 pub mod app;
@@ -32,14 +32,62 @@ fn check_plan(plan_json: String, allowed_roots: Vec<String>) -> Result<agent::Pl
     Ok(plan)
 }
 
+/// TidyAI draws its window with WebView2. Windows 11 has it, but some Windows 10
+/// PCs don't, and without this check the app would close with no explanation.
+#[cfg(windows)]
+fn webview_installed() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        IDOK, MB_ICONINFORMATION, MB_OKCANCEL, MessageBoxW,
+    };
+    if tauri::webview_version().is_ok() {
+        return true;
+    }
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let text = wide(
+        "TidyAI needs Microsoft Edge WebView2, which isn't on this PC.\n\nChoose OK to open Microsoft's download page. Install it, then open TidyAI again.",
+    );
+    let title = wide("TidyAI");
+    // SAFETY: both strings end in a zero and outlive the call.
+    let choice = unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            MB_OKCANCEL | MB_ICONINFORMATION,
+        )
+    };
+    if choice == IDOK {
+        let _ = tauri_plugin_opener::open_url(
+            "https://developer.microsoft.com/microsoft-edge/webview2/consumer/",
+            None::<&str>,
+        );
+    }
+    false
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    if !webview_installed() {
+        return;
+    }
     tauri::Builder::default()
+        // Must come first. A second launch shows the window that is already open,
+        // so two copies never change files at the same time.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|tauri_app| {
             let p = tauri_app.path();
-            let data = p.app_data_dir()?;
+            // Models are large and undo history describes this computer, so neither
+            // belongs in the Windows roaming profile.
+            let data = p.app_local_data_dir()?;
+            settings::move_old_data(&p.app_data_dir()?, &data);
             let paths = app::Paths {
                 settings: data.join("settings.json"),
                 journal: data.join("journal"),
@@ -47,6 +95,7 @@ pub fn run() {
                 logs: p.app_log_dir().unwrap_or_else(|_| data.join("logs")),
                 home: p.home_dir()?,
                 cache: p.cache_dir().ok(),
+                resources: p.resource_dir().ok(),
             };
             tauri_app.manage(app::AppState::new(paths));
             tauri_app.manage(report::commands::ReportState::default());
@@ -86,9 +135,10 @@ pub fn run() {
             report::commands::report_render,
             report::commands::report_save,
             report::commands::report_reveal,
+            app::open_notices,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Tidy")
+        .expect("error while building TidyAI")
         .run(|handle, event| {
             if let RunEvent::Exit = event {
                 app::on_exit(handle);

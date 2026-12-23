@@ -19,7 +19,7 @@ pnpm tauri dev
 
 The first run compiles every Rust dependency, so it is slower than later ones.
 
-On first launch Tidy looks for a GGUF model that is already on your computer, so you don't download one twice. It checks:
+On first launch TidyAI looks for a GGUF model that is already on your computer, so you don't download one twice. It checks:
 
 - the llama.cpp cache (`LLAMA_CACHE`, `~/Library/Caches/llama.cpp` on macOS, `%LOCALAPPDATA%\llama.cpp` on Windows, `~/.cache/llama.cpp`)
 - the Hugging Face cache (`HF_HUB_CACHE`, `HF_HOME/hub` or `~/.cache/huggingface/hub`), which is where newer `llama-server -hf` builds save models
@@ -46,15 +46,15 @@ cargo test   --manifest-path src-tauri/Cargo.toml
 .\scripts\fetch-llama-server.ps1         # Windows
 ```
 
-This installs a pinned, checksum-verified build into `src-tauri/binaries/`. In development Tidy starts it from there; it also finds `llama-server` on your `PATH` or in Homebrew's folders.
+This installs a pinned, checksum-verified build into `src-tauri/engine/`. In development TidyAI starts it from there; it also finds `llama-server` on your `PATH` or in Homebrew's folders.
 Intel Macs have no prebuilt binary, so build [llama.cpp](https://github.com/ggml-org/llama.cpp) from source.
 
-## Where Tidy keeps its data
+## Where TidyAI keeps its data
 
-Everything stays in the app data folder (for example `~/Library/Application Support/io.github.umair13adil.tidy/` on macOS):
+Everything stays in the local app data folder (`%LOCALAPPDATA%\io.github.umair13adil.tidy\` on Windows, `~/Library/Application Support/io.github.umair13adil.tidy/` on macOS, `~/.local/share/io.github.umair13adil.tidy/` on Linux):
 
-- `settings.json`: the folders Tidy may use and the chosen model file
-- `models/`: models Tidy downloaded itself
+- `settings.json`: the folders TidyAI may use and the chosen model file
+- `models/`: models TidyAI downloaded itself
 - `journal/<run-id>/run.json` and `steps.jsonl`: one folder per run. `run.json` holds the request, what the model picked, the plan, your approval and the result. `steps.jsonl` records each file step before and after it runs, so Undo works even after a crash. History reads these files.
 
 The UI needs the Rust core (it calls Tauri commands), so run it with `pnpm tauri dev`, not in a plain browser.

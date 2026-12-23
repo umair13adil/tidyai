@@ -169,7 +169,7 @@ pub fn report_start(
             }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(e) => {
-                let message = format!("Tidy can't read {}: {e}", path.display());
+                let message = format!("TidyAI can't read {}: {e}", path.display());
                 publish(&app, &run, ReportStatus::Failed { message }, None);
             }
         }

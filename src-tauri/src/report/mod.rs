@@ -61,7 +61,7 @@ pub struct Report {
     pub hidden_files: u64,
     pub empty_files: u64,
     pub empty_folders: u64,
-    /// Files and folders the system wouldn't let Tidy read.
+    /// Files and folders the system wouldn't let TidyAI read.
     pub unreadable: u64,
     /// By kind of file, largest first.
     pub types: Vec<Row>,

@@ -94,7 +94,7 @@ export function ModelStatusPanel() {
 
   switch (status.state) {
     case "not_started":
-      c = { tag: "Not downloaded", tagClass: "neutral", icon: "download", title: "AI model not downloaded", text: "Tidy needs it for typed requests. The suggestions work without it." };
+      c = { tag: "Not downloaded", tagClass: "neutral", icon: "download", title: "AI model not downloaded", text: "TidyAI needs it for typed requests. The suggestions work without it." };
       actions = (
         <button type="button" className="btn btn-primary btn-sm" onClick={() => void tidy.startModelDownload()}>
           Download {info ? formatBytes(info.sizeBytes) : ""}
@@ -108,7 +108,7 @@ export function ModelStatusPanel() {
         tagClass: "",
         icon: "download",
         title: "Downloading the AI model",
-        text: `${formatBytes(status.downloadedBytes)} of ${formatBytes(status.totalBytes)} · ${status.paused ? "paused" : formatTimeLeft(status.secondsLeft)}. If the connection drops, Tidy continues from where it stopped when you try again.`,
+        text: `${formatBytes(status.downloadedBytes)} of ${formatBytes(status.totalBytes)} · ${status.paused ? "paused" : formatTimeLeft(status.secondsLeft)}. Continues on its own if the connection drops.`,
       };
       extra = (
         <div className="row">
@@ -134,7 +134,7 @@ export function ModelStatusPanel() {
     case "ready":
       c =
         info?.tier === "basic"
-          ? { tag: "Basic mode", tagClass: "slate", icon: "info", title: "Using a smaller AI model", text: `Your computer has limited memory, so Tidy uses ${info.name.replace(" Instruct", "")}. Simple requests work best.` }
+          ? { tag: "Basic mode", tagClass: "slate", icon: "info", title: "Using a smaller AI model", text: `Your computer has limited memory, so TidyAI uses ${info.name.replace(" Instruct", "")}. Simple requests work best.` }
           : { tag: "Ready", tagClass: "", icon: "check", title: "AI model ready", text: `${info?.name ?? "The model"} · running on the ${info?.backend ?? "GPU"}. Typed requests are switched on.` };
       break;
     case "failed":
@@ -161,7 +161,7 @@ export function ModelStatusPanel() {
         tagClass: "warn",
         icon: "disk",
         title: "Not enough disk space",
-        text: `Tidy needs ${formatBytes(status.neededBytes)} free and this drive has ${formatBytes(status.freeBytes)}. Free up ${formatBytes(short)}, or use the smaller model (${formatBytes(status.smallerModelBytes)}).`,
+        text: `TidyAI needs ${formatBytes(status.neededBytes)} free and this drive has ${formatBytes(status.freeBytes)}. Free up ${formatBytes(short)}, or use the smaller model (${formatBytes(status.smallerModelBytes)}).`,
       };
       actions = (
         <>

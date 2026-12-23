@@ -41,7 +41,7 @@ export function Reports({ folders }: { folders: AllowedFolder[] }) {
           <Icon name="bars" size={24} />
         </span>
         <h2 className="h2">Which folder do you want a report on?</h2>
-        <p className="small">Tidy looks through all its subfolders. It only reads, so no file is moved or changed.</p>
+        <p className="small">TidyAI looks through all its subfolders. It only reads, so no file is moved or changed.</p>
         <button type="button" className="btn btn-primary" onClick={choose}>
           Choose a folder…
         </button>
@@ -54,7 +54,7 @@ export function Reports({ folders }: { folders: AllowedFolder[] }) {
       {folders.length > 0 && (
         <section className="stack" style={{ gap: 10 }} aria-labelledby="report-folders">
           <h2 id="report-folders" className="h2">
-            Or use one of your Tidy folders
+            Or use one of your TidyAI folders
           </h2>
           <div className="grid-3">
             {folders.map((f) => (

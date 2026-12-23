@@ -1,4 +1,4 @@
-// Types returned by Tidy's Rust commands (src-tauri/src/app.rs). Field names
+// Types returned by TidyAI's Rust commands (src-tauri/src/app.rs). Field names
 // match the camelCase JSON that serde produces.
 
 export interface Hardware {
@@ -29,7 +29,7 @@ export interface FoundModel {
   sizeBytes: number;
   /** Which tool downloaded it, such as "llama.cpp cache" or "LM Studio". */
   source: string;
-  /** True for the model Tidy would download for this computer anyway. */
+  /** True for the model TidyAI would download for this computer anyway. */
   recommended: boolean;
 }
 
@@ -99,6 +99,8 @@ export interface PlanPreview {
   id: string;
   skill: SuggestionId;
   title: string;
+  /** Came from a typed request, so the AI model chose the task. */
+  fromAi: boolean;
   /** Short name of the task, for the breadcrumb. */
   label: string;
   folderName: string;
@@ -145,7 +147,7 @@ export interface HistoryStep {
   error?: string;
 }
 
-/** A run as saved in Tidy's journal on disk. */
+/** A run as saved in TidyAI's journal on disk. */
 export interface HistoryRun {
   id: string;
   title: string;
@@ -156,7 +158,7 @@ export interface HistoryRun {
   startedAt: number;
   finishedAt: number | null;
   undoneAt: number | null;
-  /** What the user typed, for runs that came from Ask Tidy. */
+  /** What the user typed, for runs that came from Ask TidyAI. */
   request: string | null;
   status: RunStatus;
   moved: number;

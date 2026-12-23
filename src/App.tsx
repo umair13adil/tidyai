@@ -84,7 +84,7 @@ export default function App() {
       <main className="main">
         <div className="card empty">
           <p className="h2">No folders yet</p>
-          <p className="small">Add a folder and Tidy will show what is in it.</p>
+          <p className="small">Add a folder and TidyAI will show what is in it.</p>
           <button type="button" className="btn btn-primary" onClick={() => setStage("pick")}>
             Add folder
           </button>
