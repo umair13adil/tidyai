@@ -137,3 +137,25 @@ fn suggestions_fit_the_folder() {
     assert!(has(&seeing, named));
     assert!(!has(&seeing, Action::SortEpisodes) && !has(&seeing, Action::ByKind));
 }
+
+#[test]
+fn a_copy_without_details_stays_in_the_folder_and_overwrites_nothing() {
+    let d = folder("clean", &["clip.mov"]);
+    let from = d.join("clip.mov");
+    let original = testing::Sample::phone().bytes();
+    fs::write(&from, &original).unwrap();
+    let policy = Policy::new(vec![d.clone()]);
+    let save = |to: PathBuf| {
+        let from = from.clone();
+        crate::executor::apply(&policy, &Step::CleanVideo { from, to })
+    };
+
+    save(d.join("copy.mov")).unwrap();
+    assert!(d.join("copy.mov").exists());
+    assert!(save(d.join("copy.mov")).is_err());
+    let outside = std::env::temp_dir().join(format!("tidy-outside-{}.mov", std::process::id()));
+    assert!(save(outside.clone()).is_err());
+    assert!(!outside.exists());
+    assert_eq!(fs::read(&from).unwrap(), original);
+    fs::remove_dir_all(&d).unwrap();
+}
