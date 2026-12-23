@@ -6,7 +6,7 @@ const mod = isMac ? "⌘" : "Ctrl+";
 /** Shown in Settings. Keep in step with the keys below. */
 export const shortcutList = [
   { keys: `${mod}O`, does: "Add a folder" },
-  { keys: `${mod}1 to ${mod}4`, does: "Home, Reports, History, Settings" },
+  { keys: `${mod}1 to ${mod}5`, does: "Home, Images, Reports, History, Settings" },
   { keys: "F5", does: "Scan the folder again" },
 ];
 
@@ -31,7 +31,7 @@ export function useShortcuts(actions: Actions) {
       // Ctrl+Shift+R reloads as well.
       if (key === "f5" || (key === "r" && (e.ctrlKey || e.metaKey))) latest.current.rescan();
       else if (withMod && key === "o") latest.current.addFolder();
-      else if (withMod && key >= "1" && key <= "4") latest.current.section(Number(key) - 1);
+      else if (withMod && key >= "1" && key <= "5") latest.current.section(Number(key) - 1);
       else return;
       e.preventDefault();
     };

@@ -98,6 +98,25 @@ pub async fn fill_form(server: &server::Endpoint, text: &str) -> Result<Form, St
     Ok(serde_json::from_str(content.trim()).unwrap_or_default())
 }
 
+/// A question that may include a picture, as a JPG in base64. With a `schema`, the
+/// answer is JSON that follows it.
+pub async fn look(
+    server: &server::Endpoint,
+    system: &str,
+    picture: Option<&str>,
+    user: &str,
+    schema: Option<serde_json::Value>,
+    max_tokens: u32,
+) -> Result<String, String> {
+    let mut content = Vec::new();
+    if let Some(p) = picture {
+        let url = format!("data:image/jpeg;base64,{p}");
+        content.push(json!({ "type": "image_url", "image_url": { "url": url } }));
+    }
+    content.push(json!({ "type": "text", "text": user }));
+    send(server, system, json!(content), schema, max_tokens).await
+}
+
 /// One question, one JSON answer that follows `schema`.
 async fn complete(
     server: &server::Endpoint,
@@ -105,19 +124,31 @@ async fn complete(
     user: &str,
     schema: serde_json::Value,
 ) -> Result<String, String> {
-    let body = json!({
+    send(server, system, json!(user), Some(schema), 200).await
+}
+
+async fn send(
+    server: &server::Endpoint,
+    system: &str,
+    user: serde_json::Value,
+    schema: Option<serde_json::Value>,
+    max_tokens: u32,
+) -> Result<String, String> {
+    let mut body = json!({
         "messages": [
             { "role": "system", "content": system },
             { "role": "user", "content": user }
         ],
         "temperature": 0.1,
-        "max_tokens": 200,
-        "chat_template_kwargs": { "enable_thinking": false },
-        "response_format": {
+        "max_tokens": max_tokens,
+        "chat_template_kwargs": { "enable_thinking": false }
+    });
+    if let Some(schema) = schema {
+        body["response_format"] = json!({
             "type": "json_schema",
             "json_schema": { "name": "answer", "schema": schema }
-        }
-    });
+        });
+    }
     let resp = reqwest::Client::new()
         .post(format!("{}/v1/chat/completions", server.url))
         .bearer_auth(&server.key)

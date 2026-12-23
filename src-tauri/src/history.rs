@@ -122,6 +122,9 @@ fn pending_step_ran(step: &Step) -> bool {
         Step::CreateFolder { path } => exists(path),
         Step::Move { from, to } => !exists(from) && exists(to),
         Step::Rename { path, new_name } => !exists(path) && exists(&path.with_file_name(new_name)),
+        Step::SaveCopy { to, .. } | Step::SavePdf { to, .. } | Step::SaveText { to, .. } => {
+            exists(to)
+        }
     }
 }
 
@@ -331,9 +334,10 @@ impl Store {
         let policy = Policy::for_undo(meta.folder.clone());
         let steps = self.steps(id)?;
         for (i, (step, state, _)) in steps.iter().enumerate().rev() {
-            let Some(inverse) = journal::inverse(step) else {
+            let inverse = journal::inverse(step);
+            if inverse.is_none() && step.new_file().is_none() {
                 continue;
-            };
+            }
             let ran = match state {
                 StepState::Done => true,
                 StepState::Pending => pending_step_ran(step),
@@ -343,11 +347,20 @@ impl Store {
                 continue;
             }
             // An earlier undo may have stopped right after putting this file back.
-            let already_back = *state == StepState::Done && pending_step_ran(&inverse);
+            // The user may also have deleted a new file.
+            let already_back = *state == StepState::Done
+                && match &inverse {
+                    Some(inverse) => pending_step_ran(inverse),
+                    None => !pending_step_ran(step),
+                };
             let (state, error) = if already_back {
                 (StepState::Undone, None)
             } else {
-                match executor::apply(&policy, &inverse) {
+                let taken_back = match &inverse {
+                    Some(inverse) => executor::apply(&policy, inverse),
+                    None => executor::discard(&policy, step),
+                };
+                match taken_back {
                     Ok(()) => {
                         result.restored += 1;
                         (StepState::Undone, None)
@@ -525,6 +538,15 @@ fn view(step: &Step, state: StepState, error: Option<String>, root: &Path) -> St
         Step::CreateFolder { path } => ("create folder", format!("{}/", rel(path, root))),
         Step::Move { from, to } => ("move", format!("{} → {}", rel(from, root), rel(to, root))),
         Step::Rename { path, new_name } => ("rename", format!("{} → {new_name}", rel(path, root))),
+        Step::SaveCopy { from, to, .. } => (
+            "save copy",
+            format!("{} → {}", rel(from, root), rel(to, root)),
+        ),
+        Step::SavePdf { pages, to } => (
+            "save PDF",
+            format!("{} pictures → {}", pages.len(), rel(to, root)),
+        ),
+        Step::SaveText { to, .. } => ("save text", rel(to, root)),
     };
     StepView {
         op,

@@ -34,6 +34,7 @@ You can ask for things like:
 > "Sort my Downloads folder by file type"
 > "Rename my scans by what is in them"
 > "Find duplicate files"
+> "Show me photos with a dog"
 > "Show me the biggest files I haven't opened in a year"
 
 The model runs locally through [llama.cpp](https://github.com/ggml-org/llama.cpp), so your files and requests stay on your machine. The target is an ordinary laptop with **8 GB of RAM** and integrated graphics.
@@ -82,7 +83,13 @@ Reports looks through any folder and its subfolders and shows what takes up the 
 
 <p align="center"><img src="docs/screenshots/report.png" alt="Folder report: 646 files, 10.5 GB, the main findings and a breakdown by type, with a Save to share button" width="820"></p>
 
-### 8. Settings
+### 8. Images
+
+Images works on a folder of pictures. A small vision model on your computer can rename pictures by what they show, sort them by subject, find them by description, describe them or copy the text in them. Other tools need no AI model: sort by month, find look-alikes and blurry photos, resize, convert (also from iPhone HEIC on Windows and macOS), remove the location and camera details, turn, crop, and put pictures in one PDF. Edits are saved as copies, and your originals stay as they are.
+
+<p align="center"><img src="docs/screenshots/images.png" alt="Images: a folder of photos with buttons to rename, sort, describe and copy text" width="820"></p>
+
+### 9. Settings
 
 Change the model, import a `.gguf` file, manage folders and clear history.
 

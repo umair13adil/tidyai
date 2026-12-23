@@ -60,7 +60,7 @@ pub struct AppState {
     /// The folder TidyAI was opened with, until the window asks for it.
     opened: Mutex<Option<PathBuf>>,
     /// Set to stop the run in progress after its current step.
-    stop_run: Arc<AtomicBool>,
+    pub(crate) stop_run: Arc<AtomicBool>,
 }
 
 pub type CmdResult<T> = Result<T, String>;
@@ -92,7 +92,7 @@ impl AppState {
         s.save(&self.paths.settings).map_err(err)
     }
 
-    fn policy(&self) -> Policy {
+    pub(crate) fn policy(&self) -> Policy {
         let mut folders = self.settings.lock().unwrap().folders.clone();
         folders.retain(|f| !policy::is_system_folder(f, &self.paths.home));
         Policy::new(folders)
@@ -104,7 +104,7 @@ impl AppState {
     }
 
     /// Only folders the user added in TidyAI may be read or changed.
-    fn allowed_folder(&self, path: &str) -> CmdResult<PathBuf> {
+    pub(crate) fn allowed_folder(&self, path: &str) -> CmdResult<PathBuf> {
         let p = PathBuf::from(path);
         self.refuse_system_folder(&p)?;
         if self.settings.lock().unwrap().folders.contains(&p) {
@@ -129,6 +129,10 @@ impl AppState {
     /// Notes a finished task, so the app can offer it again. Never an error: the
     /// task itself worked.
     fn remember(&self, p: &Pending) {
+        // The Home screen can't repeat what was done on the Images screen.
+        if p.built.skill == Skill::Pictures {
+            return;
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
@@ -140,6 +144,7 @@ impl AppState {
 
 pub fn on_exit(app: &AppHandle) {
     app.state::<AppState>().ai.stop();
+    crate::pictures::worker::stop();
 }
 
 // ------------------------------------------------------------------ folders ---
@@ -354,7 +359,7 @@ pub struct PlanPreview {
     built: Built,
 }
 
-fn store_plan(
+pub(crate) fn store_plan(
     state: &AppState,
     folder: PathBuf,
     built: Built,
@@ -508,7 +513,7 @@ struct WorkProgress {
     percent: Option<usize>,
 }
 
-fn show_work(app: &AppHandle, title: String, detail: String, percent: Option<usize>) {
+pub(crate) fn show_work(app: &AppHandle, title: String, detail: String, percent: Option<usize>) {
     let progress = WorkProgress {
         title,
         detail,
@@ -744,6 +749,7 @@ fn run_title(b: &Built) -> String {
         ),
         Skill::LargestFiles => format!("Found the largest files in {}", b.folder_name),
         Skill::OldestFiles => format!("Found the oldest files in {}", b.folder_name),
+        Skill::Pictures => b.title.clone(),
     }
 }
 

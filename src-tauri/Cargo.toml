@@ -3,7 +3,7 @@ members = ["explorer-menu"]
 
 [package]
 name = "tidy"
-version = "1.0.2"
+version = "1.1.0"
 description = "A local-first agent harness that organizes files safely with a small local model"
 authors = ["The TidyAI Contributors"]
 license = "Apache-2.0"
@@ -37,6 +37,10 @@ tauri-plugin-single-instance = "2"
 getrandom = "0.3"
 pdf-extract = "0.12"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "tiff"] }
+kamadak-exif = "0.6"
+trash = "5"
+base64 = "0.22"
 
 [dev-dependencies]
 tokio = { version = "1.54.2", features = ["macros", "rt"] }

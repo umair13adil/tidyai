@@ -30,6 +30,8 @@ pub enum Skill {
     FindDuplicates,
     LargestFiles,
     OldestFiles,
+    /// Anything done on the Images screen. Planned in `pictures`, never suggested.
+    Pictures,
 }
 
 impl Skill {
@@ -52,6 +54,7 @@ impl Skill {
             Skill::FindDuplicates => "Find duplicate files",
             Skill::LargestFiles => "Largest files",
             Skill::OldestFiles => "Oldest files",
+            Skill::Pictures => "Images",
         }
     }
 
@@ -614,7 +617,7 @@ fn build(dir: &Path, skill: Skill, files: &[FileInfo]) -> Built {
                 steps: planner.steps,
             };
         }
-        Skill::RenameByContent | Skill::FindDuplicates => {}
+        Skill::RenameByContent | Skill::FindDuplicates | Skill::Pictures => {}
         Skill::RenameScreenshots => {
             let mut planner = Planner::new(dir);
             let mut items = Vec::new();
@@ -765,7 +768,7 @@ pub(crate) fn duplicate_candidates(dir: &Path, cancel: &AtomicBool) -> io::Resul
     Ok(out)
 }
 
-fn subfolders(dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn subfolders(dir: &Path) -> Vec<PathBuf> {
     const PROGRAM: &[&str] = &[
         ".git",
         "package.json",
@@ -892,13 +895,7 @@ pub fn without(steps: &[Step], excluded: &HashSet<usize>) -> Vec<Step> {
         .filter(|(i, _)| !excluded.contains(i))
         .map(|(_, s)| s)
         .collect();
-    let used: HashSet<&Path> = kept
-        .iter()
-        .filter_map(|s| match s {
-            Step::Move { to, .. } => to.parent(),
-            _ => None,
-        })
-        .collect();
+    let used: HashSet<&Path> = kept.iter().filter_map(|s| s.target_folder()).collect();
     kept.into_iter()
         .filter(|s| !matches!(s, Step::CreateFolder { path } if !used.contains(path.as_path())))
         .cloned()
@@ -907,15 +904,15 @@ pub fn without(steps: &[Step], excluded: &HashSet<usize>) -> Vec<Step> {
 
 /// Tracks names already taken on disk or earlier in the plan, so no step ever
 /// targets an existing file. Clashes get " (2)", " (3)" and so on.
-struct Planner {
+pub(crate) struct Planner {
     taken: HashSet<PathBuf>,
     created: HashSet<PathBuf>,
-    steps: Vec<Step>,
-    new_folders: u64,
+    pub(crate) steps: Vec<Step>,
+    pub(crate) new_folders: u64,
 }
 
 impl Planner {
-    fn new(_dir: &Path) -> Self {
+    pub(crate) fn new(_dir: &Path) -> Self {
         Self {
             taken: HashSet::new(),
             created: HashSet::new(),
@@ -924,7 +921,7 @@ impl Planner {
         }
     }
 
-    fn ensure_folder(&mut self, path: &Path) {
+    pub(crate) fn ensure_folder(&mut self, path: &Path) {
         if self.created.insert(path.to_path_buf()) && !path.exists() {
             self.new_folders += 1;
             self.steps.push(Step::CreateFolder {
@@ -933,7 +930,7 @@ impl Planner {
         }
     }
 
-    fn free_name(&mut self, dir: &Path, name: &str) -> PathBuf {
+    pub(crate) fn free_name(&mut self, dir: &Path, name: &str) -> PathBuf {
         let p = Path::new(name);
         let stem = p
             .file_stem()
@@ -953,7 +950,7 @@ impl Planner {
         candidate
     }
 
-    fn moves(&self) -> u64 {
+    pub(crate) fn moves(&self) -> u64 {
         self.steps
             .iter()
             .filter(|s| !matches!(s, Step::CreateFolder { .. }))

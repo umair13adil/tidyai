@@ -10,5 +10,13 @@ fn main() {
         }
         return;
     }
+    // And another opens pictures. See pictures/worker.rs.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == tidy_lib::pictures::worker::FLAG)
+    {
+        tidy_lib::pictures::worker::serve();
+        return;
+    }
     tidy_lib::run()
 }

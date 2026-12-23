@@ -1326,3 +1326,269 @@ kbd {
   border: 1px solid var(--border);
   border-radius: 6px;
 }
+
+/* ---------- images ---------- */
+
+.tabs {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+
+.tabs button {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 6px 14px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tabs button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tool-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.tool {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+button.tool {
+  cursor: pointer;
+}
+
+button.tool:hover:not(:disabled) {
+  border-color: var(--teal-500);
+}
+
+button.tool:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.tool > svg {
+  color: var(--teal);
+}
+
+.tool-title {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 0;
+}
+
+button.tool-title {
+  cursor: pointer;
+}
+
+button.tool-title:hover:not(:disabled) {
+  color: var(--teal);
+  text-decoration: underline;
+}
+
+.tool-select {
+  font: inherit;
+  font-size: 13px;
+  color: var(--muted);
+  background: none;
+  border: none;
+  padding: 0;
+  max-width: 100%;
+}
+
+.picture-grid,
+.change-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.picture-grid {
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+}
+
+.change-grid {
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 8px 16px;
+}
+
+.thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--sunken);
+  color: var(--muted);
+}
+
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.picture {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.picture[data-selected] {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 1px var(--teal);
+}
+
+.picture-open {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  border: none;
+  cursor: pointer;
+}
+
+.picture-open:focus-visible {
+  outline-offset: -3px;
+}
+
+.picture-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.picture-name input,
+.change input {
+  accent-color: var(--teal);
+  flex: none;
+}
+
+.change {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.change .thumb {
+  width: 64px;
+  height: 48px;
+  flex: none;
+  border-radius: 6px;
+}
+
+.change-name {
+  font-size: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.change[data-off] .thumb,
+.change[data-off] .change-name {
+  opacity: 0.45;
+}
+
+/* The first line shows only until there is real progress. */
+.working .card + .working-first {
+  display: none;
+}
+
+.viewer {
+  width: min(900px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  padding: 18px 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.viewer[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.viewer::backdrop {
+  background: rgba(15, 31, 29, 0.6);
+}
+
+.viewer-picture {
+  position: relative;
+  flex: 0 1 56vh;
+  min-height: 160px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sunken);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.viewer-picture img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: scale-down;
+}
+
+.viewer-answer {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--sunken);
+  max-height: 26vh;
+  overflow-y: auto;
+}
+
+.viewer-answer p {
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.text-input {
+  font: inherit;
+  font-size: 14px;
+  height: 36px;
+  padding: 0 12px;
+  min-width: 0;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}

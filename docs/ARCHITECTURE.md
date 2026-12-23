@@ -30,6 +30,14 @@ TidyAI has three parts that run on the user's machine:
 | `executor` | Applies approved operations, handling name conflicts and cross-drive moves |
 | `journal` | Append-only log of operations, used for undo |
 | `tools` | Built-in capabilities: organize, rename, find duplicates and large files, summarize |
+| `pictures` | The Images screen: listing and thumbnails, edits (`edit`), plans (`plan`), the vision model (`vision`) and the separate process that decodes pictures (`worker`) |
+
+## Pictures
+
+- Pictures are decoded in a separate process (`tidy --picture-worker`), so a broken file can't close the app.
+- Edits never change the original. `SaveCopy`, `SavePdf` and `SaveText` steps write new files, never over an existing one, and undo moves them to the Recycle Bin or Trash.
+- The vision model is Qwen3.5 2B with its image projector (`models::EYES`). Only one llama-server runs at a time: `ai.rs` switches between the text model and the vision model.
+- The model describes a picture; Rust turns that into safe names and folders. Descriptions are kept in `pictures.json` by file fingerprint, without names or paths.
 
 ## Model runtime
 

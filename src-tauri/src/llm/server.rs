@@ -107,10 +107,12 @@ fn free_port() -> std::io::Result<u16> {
 
 /// Start llama-server on 127.0.0.1 and a free port. Output goes to `log`.
 ///
-/// With `gpu` off, the processor does all the work.
+/// With `gpu` off, the processor does all the work. `eyes` is the file that lets a
+/// model look at pictures.
 pub fn start(
     binary: &Path,
     model: &Path,
+    eyes: Option<&Path>,
     context: u32,
     gpu: bool,
     log: &Path,
@@ -139,6 +141,9 @@ pub fn start(
         .stdin(Stdio::null())
         .stdout(out)
         .stderr(err);
+    if let Some(eyes) = eyes {
+        cmd.arg("--mmproj").arg(eyes);
+    }
     if !gpu {
         cmd.args(["--device", "none"]);
     }
