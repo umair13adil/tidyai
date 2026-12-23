@@ -192,7 +192,21 @@ fn is_reserved(base: &str) -> bool {
 /// Folders that belong to the system or to installed apps. Tidying them could
 /// break the computer, so they can't be added to Tidy.
 pub fn is_system_folder(path: &Path, home: &Path) -> bool {
-    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    // A path that doesn't exist yet is resolved through its closest parent, so
+    // both sides of each comparison are written the same way on Windows.
+    let real = |p: &Path| {
+        p.ancestors()
+            .find_map(|a| {
+                let found = a.canonicalize().ok()?;
+                let rest = p.strip_prefix(a).ok()?;
+                Some(if rest.as_os_str().is_empty() {
+                    found
+                } else {
+                    found.join(rest)
+                })
+            })
+            .unwrap_or_else(|| p.to_path_buf())
+    };
     let (path, home) = (real(path), real(home));
 
     let app_data = if cfg!(windows) {
