@@ -4,11 +4,13 @@ use crate::{
     advice,
     ai::{self, Ai},
     content,
+    files::{self, FilesState},
     history::{self, RunMeta, RunResult, RunStatus, RunView, Store, UndoResult, trace},
     llm,
     memory::Memory,
     naming::{self, Facts, Style},
     policy::{self, Policy},
+    recent::Opened,
     report::{
         duplicates::{self, READ_BUDGET},
         is_online_only,
@@ -293,7 +295,7 @@ pub fn add_folder(state: State<'_, AppState>, path: String) -> CmdResult<()> {
 
 /// Looks through a folder on another thread. `keep_going` gets the number of files
 /// so far.
-async fn scan(
+pub(crate) async fn scan(
     dir: &Path,
     keep_going: impl FnMut(u64) -> bool + Send + 'static,
 ) -> CmdResult<Arc<Scan>> {
@@ -329,6 +331,7 @@ pub struct OpenedFolder {
 pub async fn scan_folder(
     app: AppHandle,
     state: State<'_, AppState>,
+    kept: State<'_, FilesState>,
     path: String,
 ) -> CmdResult<OpenedFolder> {
     let dir = state.allowed_folder(&path)?;
@@ -351,6 +354,7 @@ pub async fn scan_folder(
         count.load(Ordering::Relaxed) == mine
     })
     .await?;
+    kept.set(scan.clone());
     Ok(OpenedFolder {
         snapshot: skills::snapshot(&scan),
         suggestions: suggest(&state, &scan),
@@ -624,13 +628,29 @@ async fn build_plan(
         (find_duplicates(app, &dir).await?, Vec::new())
     } else {
         let scan = scan(&dir, |_| true).await?;
-        let built = tauri::async_runtime::spawn_blocking(move || skills::build(&scan, skill))
-            .await
-            .map_err(err)?;
+        let order = file_order(app, &dir).await?;
+        let built = tauri::async_runtime::spawn_blocking(move || {
+            let mut built = skills::build(&scan, skill);
+            if let Some((order, opened)) = order {
+                files::order_items(&mut built, &scan, order, &opened);
+            }
+            built
+        })
+        .await
+        .map_err(err)?;
         (built, Vec::new())
     };
     t.push(planned_trace(&built));
     store_plan(&app.state::<AppState>(), dir, built, request, t, named)
+}
+
+/// The order the user chose for files, if any, and when they were opened.
+async fn file_order(app: &AppHandle, dir: &Path) -> CmdResult<Option<(files::Order, Opened)>> {
+    let order = app.state::<AppState>().settings.lock().unwrap().file_order;
+    Ok(match order {
+        Some(o) => Some((o, files::opened_for(app, dir, o).await?)),
+        None => None,
+    })
 }
 
 /// Reading a document takes seconds, so one plan covers at most this many.
@@ -726,6 +746,9 @@ async fn name_documents(
             skills::folder_name(dir),
             if cfg!(windows) { " and scans" } else { "" }
         ));
+    }
+    if let Some((order, opened)) = file_order(app, dir).await? {
+        files::sort(&mut docs, order, &opened);
     }
     let waiting = docs.len().saturating_sub(MAX_DOCUMENTS);
     docs.truncate(MAX_DOCUMENTS);

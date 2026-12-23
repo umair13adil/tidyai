@@ -1802,3 +1802,130 @@ button.tool-title:hover:not(:disabled) {
   opacity: 0;
   cursor: pointer;
 }
+
+/* ---------- files ---------- */
+
+.file-rows {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+}
+
+.file-row,
+.file-tile {
+  width: 100%;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.file-rows .file-row:hover,
+.file-table tbody tr:hover {
+  background: var(--sunken);
+}
+
+.file-name {
+  font-size: 14px;
+}
+
+.file-rows .file-name {
+  max-width: 60%;
+}
+
+.file-fact {
+  white-space: nowrap;
+}
+
+.file-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.file-kind {
+  flex-direction: column;
+  gap: 6px;
+  color: var(--teal);
+  background: var(--teal-50);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.file-table {
+  padding: 0;
+  overflow-x: auto;
+}
+
+.file-table table {
+  width: 100%;
+  min-width: 640px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.file-table th {
+  padding: 10px 8px;
+  text-align: left;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.file-table th:first-child {
+  width: 38%;
+  padding-left: 16px;
+}
+
+.file-table td {
+  padding: 2px 8px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.file-table td:first-child {
+  white-space: normal;
+}
+
+.file-table .sorted {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.file-tile {
+  display: block;
+  padding: 0;
+}
+
+.file-tile:hover .file-name {
+  text-decoration: underline;
+}
+
+.file-tile-picture {
+  display: block;
+  aspect-ratio: 4 / 3;
+}
+
+.file-tile-text {
+  padding: 7px 10px;
+}
+
+.file-section {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}

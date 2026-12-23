@@ -13,6 +13,8 @@ TidyAI looks inside folders you choose. It reads file names, sizes, dates and ty
 - **Working with pictures.** In Images, it opens the pictures in the folder you choose to show them, find blurry or similar ones and make the edited copies you ask for. It also reads the details saved in a photo, such as the date, the camera and whether there is a location. When you use an AI tool there, the AI model on your computer looks at the pictures and describes what they show, including any text in them. It does not recognize who people are.
 - **Offering memories.** When you open a folder in Images, TidyAI checks some of the photos for faces, to know whether to offer collages and videos. When you ask it to find moments, it checks all of them, with their dates. This happens on your computer, with a small model that comes with the app. It finds where a face is in a photo, so that a collage doesn't cut it off. It does not recognize whose face it is, compare faces or group photos by person. You can turn this off in Images.
 
+To show which files you opened lately, it reads the list of recently opened files that your system keeps. It uses only the entries for the folder you chose, and keeps no copy of the list.
+
 To find AI models you already have, it looks in the model folders of other AI apps, such as Ollama and LM Studio. If there is no model there, or when you ask it to search, it also looks through the folder and file names in your user folder and on your PC's built-in drives. It opens only the AI model files it finds, and keeps no list of the rest. All of this happens on your computer.
 
 ## The AI model
