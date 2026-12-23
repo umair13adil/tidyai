@@ -18,6 +18,8 @@ foreach ($i in 1..30) {
   if ($App.HasExited -or $App.MainWindowTitle -eq "TidyAI") { break }
 }
 if ($App.HasExited -or $App.MainWindowTitle -ne "TidyAI") { throw "The TidyAI window did not open within 30 seconds" }
+# A window that is still loading its page can miss the request to close.
+Start-Sleep -Seconds 5
 $App.CloseMainWindow() | Out-Null
 if (-not $App.WaitForExit(10000)) { throw "TidyAI did not close" }
 
