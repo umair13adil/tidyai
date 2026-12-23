@@ -61,6 +61,13 @@ const paths = {
       <path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
     </>
   ),
+  image: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="m4 18 5-5 3.5 3.5L16 13l5 5" />
+    </>
+  ),
   "chev-down": <path d="m6 9 6 6 6-6" />,
   "chev-right": <path d="m9 6 6 6-6 6" />,
   file: (
@@ -90,6 +97,22 @@ const paths = {
       <rect x="13" y="4" width="7" height="7" rx="1" />
       <rect x="4" y="13" width="7" height="7" rx="1" />
       <rect x="13" y="13" width="7" height="7" rx="1" />
+    </>
+  ),
+  list: <path d="M4 6h16M4 12h16M4 18h16" />,
+  details: <path d="M4 6h8M4 12h8M4 18h8M17 6h3M17 12h3M17 18h3" />,
+  sections: (
+    <>
+      <path d="M4 4h8M4 14h8" />
+      <rect x="4" y="7" width="16" height="3.5" rx="1" />
+      <rect x="4" y="17" width="16" height="3.5" rx="1" />
+    </>
+  ),
+  music: (
+    <>
+      <circle cx="7" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
+      <path d="M10 18V5l11-2v13" />
     </>
   ),
   copy: (

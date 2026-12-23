@@ -83,9 +83,18 @@ pub struct Ai {
     hardware: Mutex<Option<Hardware>>,
 }
 
+/// What a question needs the model to do.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Need {
+    Text,
+    Pictures,
+}
+
 struct Running {
     server: Server,
     model: PathBuf,
+    /// Loaded with the part that sees pictures.
+    sees: bool,
     /// "graphics card" or "processor", read from the engine's log.
     backend: &'static str,
 }
@@ -120,10 +129,11 @@ impl Ai {
         }
     }
 
-    fn running(&self, model: &Path) -> Option<Endpoint> {
+    fn running(&self, model: &Path, need: Need) -> Option<Endpoint> {
         let mut guard = self.server.lock().unwrap();
         let r = guard.as_mut()?;
-        (r.model == model && r.server.alive()).then(|| r.server.endpoint())
+        let fits = r.model == model && (r.sees || need == Need::Text);
+        (fits && r.server.alive()).then(|| r.server.endpoint())
     }
 }
 
@@ -152,26 +162,58 @@ pub fn watch_idle(app: AppHandle) {
             if idle && ai.busy.load(Ordering::SeqCst) == 0 {
                 let stopped = ai.server.lock().unwrap().take().is_some();
                 if stopped {
-                    set_status(&app, ModelStatus::Asleep);
+                    show_unloaded(&app);
                 }
             }
         }
     });
 }
 
+/// The status after the engine stopped, unless it already says something better,
+/// such as how far a download is.
+fn show_unloaded(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let loaded = matches!(
+        *state.ai.status.lock().unwrap(),
+        ModelStatus::Ready | ModelStatus::WarmingUp
+    );
+    if loaded && chosen(&state).is_some() {
+        set_status(app, ModelStatus::Asleep);
+    }
+}
+
 /// Loads the chosen model if it isn't in memory, and returns where to reach it.
 async fn ensure(app: &AppHandle) -> CmdResult<Endpoint> {
+    ensure_for(app, Need::Text).await
+}
+
+/// Only one model is in memory at a time, so a question about pictures can unload
+/// the chosen model, and the other way around.
+async fn ensure_for(app: &AppHandle, need: Need) -> CmdResult<Endpoint> {
     let state = app.state::<AppState>();
     let ai = &state.ai;
     let _loading = ai.loading.lock().await;
     *ai.last_used.lock().unwrap() = Instant::now();
+    if need == Need::Pictures {
+        let (model, eyes) =
+            vision_files(&state).ok_or("Download the AI model for pictures first.")?;
+        if let Some(endpoint) = ai.running(&model, need) {
+            return Ok(endpoint);
+        }
+        ai.server.lock().unwrap().take();
+        show_unloaded(app);
+        let result = load(app, &model, Some(&eyes)).await;
+        *ai.last_used.lock().unwrap() = Instant::now();
+        return result;
+    }
     let model = chosen(&state).ok_or("Download or choose an AI model first.")?;
-    if let Some(endpoint) = ai.running(&model) {
+    if let Some(endpoint) = ai.running(&model, need) {
+        set_status(app, ModelStatus::Ready);
         return Ok(endpoint);
     }
     set_status(app, ModelStatus::WarmingUp);
     ai.server.lock().unwrap().take();
-    let result = load(app, &model).await;
+    let result = load(app, &model, None).await;
     *ai.last_used.lock().unwrap() = Instant::now();
     match &result {
         Ok(_) => set_status(app, ModelStatus::Ready),
@@ -185,7 +227,7 @@ async fn ensure(app: &AppHandle) -> CmdResult<Endpoint> {
     result
 }
 
-async fn load(app: &AppHandle, model: &Path) -> CmdResult<Endpoint> {
+async fn load(app: &AppHandle, model: &Path, eyes: Option<&Path>) -> CmdResult<Endpoint> {
     let state = app.state::<AppState>();
     let binary = server::find_binary(state.paths.resources.as_deref()).ok_or(
         if cfg!(any(debug_assertions, not(windows))) {
@@ -196,24 +238,31 @@ async fn load(app: &AppHandle, model: &Path) -> CmdResult<Endpoint> {
     )?;
     let use_gpu = state.settings.lock().unwrap().use_gpu;
     if use_gpu && !state.ai.gpu_failed.load(Ordering::Relaxed) {
-        match start(app, &binary, model, true).await {
+        match start(app, &binary, model, eyes, true).await {
             Ok(endpoint) => return Ok(endpoint),
             // Old or broken graphics drivers are common. The processor always works.
             Err(_) => state.ai.gpu_failed.store(true, Ordering::Relaxed),
         }
     }
-    start(app, &binary, model, false).await
+    start(app, &binary, model, eyes, false).await
 }
 
-async fn start(app: &AppHandle, binary: &Path, model: &Path, gpu: bool) -> CmdResult<Endpoint> {
+async fn start(
+    app: &AppHandle,
+    binary: &Path,
+    model: &Path,
+    eyes: Option<&Path>,
+    gpu: bool,
+) -> CmdResult<Endpoint> {
     let state = app.state::<AppState>();
     let log = state.paths.logs.join("llama-server.log");
-    let started = server::start(binary, model, CONTEXT_TOKENS, gpu, &log)
+    let started = server::start(binary, model, eyes, CONTEXT_TOKENS, gpu, &log)
         .map_err(|e| format!("The AI model didn't start: {e}"))?;
     let endpoint = started.endpoint();
     *state.ai.server.lock().unwrap() = Some(Running {
         server: started,
         model: model.to_path_buf(),
+        sees: eyes.is_some(),
         backend: "processor",
     });
     let alive = || {
@@ -256,15 +305,34 @@ pub async fn ask<T, F>(app: &AppHandle, question: impl Fn(Endpoint) -> F) -> Cmd
 where
     F: Future<Output = CmdResult<T>>,
 {
+    ask_for(app, Need::Text, question).await
+}
+
+/// Like [`ask`], but the model can look at pictures.
+pub async fn ask_seeing<T, F>(app: &AppHandle, question: impl Fn(Endpoint) -> F) -> CmdResult<T>
+where
+    F: Future<Output = CmdResult<T>>,
+{
+    ask_for(app, Need::Pictures, question).await
+}
+
+async fn ask_for<T, F>(
+    app: &AppHandle,
+    need: Need,
+    question: impl Fn(Endpoint) -> F,
+) -> CmdResult<T>
+where
+    F: Future<Output = CmdResult<T>>,
+{
     let state = app.state::<AppState>();
     let _busy = Busy::new(&state.ai);
-    let result = question(ensure(app).await?).await;
+    let result = question(ensure_for(app, need).await?).await;
     let crashed = result.is_err() && {
         let mut guard = state.ai.server.lock().unwrap();
         guard.as_mut().is_some_and(|r| !r.server.alive())
     };
     if crashed && !state.ai.gpu_failed.swap(true, Ordering::Relaxed) {
-        return question(ensure(app).await?).await;
+        return question(ensure_for(app, need).await?).await;
     }
     result
 }
@@ -739,7 +807,11 @@ pub async fn remove_model(app: AppHandle, state: State<'_, AppState>, id: String
         set_download(&app, None);
     }
     let in_use = state.settings.lock().unwrap().model_path.as_deref() == Some(&file);
-    if in_use {
+    let loaded = {
+        let server = state.ai.server.lock().unwrap();
+        server.as_ref().is_some_and(|r| r.model == file)
+    };
+    if in_use || loaded {
         // Windows can't delete the file while the engine has it open.
         let _loading = state.ai.loading.lock().await;
         state.ai.server.lock().unwrap().take();
@@ -771,4 +843,140 @@ pub async fn remove_model(app: AppHandle, state: State<'_, AppState>, id: String
         set_status(&app, status);
     }
     Ok(())
+}
+
+// --------------------------------------------------------------- pictures ---
+
+/// The files the Images screen needs: a small model, and the part that lets it see.
+const VISION: [CatalogModel; 2] = [models::SMALL, models::EYES];
+
+/// Both files, if they are here.
+fn vision_files(state: &AppState) -> Option<(PathBuf, PathBuf)> {
+    let [model, eyes] = VISION.map(|m| state.paths.models.join(m.file));
+    (model.is_file() && eyes.is_file()).then_some((model, eyes))
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisionStatus {
+    ready: bool,
+    total_bytes: u64,
+    /// What is on the disk already.
+    downloaded_bytes: u64,
+    /// An earlier download stopped halfway.
+    started: bool,
+    /// Made for more memory than this computer has.
+    low_memory: bool,
+}
+
+#[tauri::command]
+pub async fn vision_status(state: State<'_, AppState>) -> CmdResult<VisionStatus> {
+    let have = |m: &CatalogModel| {
+        let file = state.paths.models.join(m.file);
+        match file.is_file() {
+            true => m.bytes,
+            false => std::fs::metadata(download::part_file(&file)).map_or(0, |f| f.len()),
+        }
+    };
+    let started =
+        |m: &CatalogModel| download::part_file(&state.paths.models.join(m.file)).is_file();
+    Ok(VisionStatus {
+        ready: vision_files(&state).is_some(),
+        total_bytes: VISION.iter().map(|m| m.bytes).sum(),
+        downloaded_bytes: VISION.iter().map(have).sum(),
+        started: VISION.iter().any(started),
+        low_memory: hardware_of(&state).await.memory_gb + 1 < models::EYES.min_memory_gb,
+    })
+}
+
+/// Gives the download slot back, whatever way the download ends.
+struct Slot<'a>(&'a Ai);
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        self.0.cancel.lock().unwrap().take();
+    }
+}
+
+/// Downloads what the Images screen needs. Returns when it is done or paused, and
+/// sends "vision-download" events on the way. Continues partial files.
+#[tauri::command]
+pub async fn start_vision_download(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    let before = vision_status(state.clone()).await?;
+    if before.ready {
+        return Ok(());
+    }
+    let needed = before.total_bytes - before.downloaded_bytes + 1_000_000_000;
+    let _ = std::fs::create_dir_all(&state.paths.models);
+    if let Some(free) = hardware::free_space(&state.paths.models)
+        && free < needed
+    {
+        return Err(format!(
+            "This needs {} free, and the drive has {}.",
+            crate::skills::human_bytes(needed),
+            crate::skills::human_bytes(free)
+        ));
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut slot = state.ai.cancel.lock().unwrap();
+        if slot.is_some() {
+            return Err("Another model is downloading. Wait for it, or pause it first.".into());
+        }
+        *slot = Some(cancel.clone());
+    }
+    let _slot = Slot(&state.ai);
+    let mut done = 0;
+    for model in VISION {
+        let dest = state.paths.models.join(model.file);
+        if !dest.is_file() {
+            let app = app.clone();
+            let outcome = download::download(&model, &dest, cancel.clone(), move |p| {
+                let rate = p.seconds_left.filter(|s| *s > 0.0);
+                let left = (p.total - p.downloaded) as f64;
+                let all_left = (before.total_bytes - done - p.downloaded) as f64;
+                let progress = Download {
+                    id: model.id,
+                    downloaded_bytes: done + p.downloaded,
+                    total_bytes: before.total_bytes,
+                    seconds_left: rate.map(|s| s * all_left / left.max(1.0)),
+                    paused: false,
+                    error: None,
+                };
+                let _ = app.emit("vision-download", progress);
+            })
+            .await?;
+            if matches!(outcome, Outcome::Paused) {
+                return Ok(());
+            }
+        }
+        done += model.bytes;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn pause_vision_download(state: State<'_, AppState>) {
+    state.ai.pause();
+}
+
+/// Removes the part that only the Images screen uses.
+#[tauri::command]
+pub async fn remove_vision(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    let _loading = state.ai.loading.lock().await;
+    let sees = {
+        let server = state.ai.server.lock().unwrap();
+        server.as_ref().is_some_and(|r| r.sees)
+    };
+    if sees {
+        state.ai.server.lock().unwrap().take();
+        show_unloaded(&app);
+    }
+    let file = state.paths.models.join(models::EYES.file);
+    match std::fs::remove_file(&file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("It couldn't be removed: {e}"))
+        }
+        _ => Ok(()),
+    }
 }

@@ -92,6 +92,15 @@ impl Policy {
                 self.check_path(from)?;
                 self.check_path(to)
             }
+            Step::SaveCopy { from, to, .. } => {
+                self.check_source(from)?;
+                self.check_path(to)
+            }
+            Step::SavePdf { pages, to } => {
+                pages.iter().try_for_each(|p| self.check_source(p))?;
+                self.check_path(to)
+            }
+            Step::SaveText { to, .. } => self.check_path(to),
             Step::Rename { path, new_name } => {
                 self.check_path(path)?;
                 if self.restoring {
@@ -101,6 +110,13 @@ impl Policy {
                 }
             }
         }
+    }
+
+    /// A file that will be opened. Opening a link opens its target, so the target
+    /// has to be in an allowed folder too.
+    pub fn check_source(&self, path: &Path) -> Result<(), PolicyError> {
+        self.check_path(path)?;
+        self.check_resolved(path, path)
     }
 
     fn check_path(&self, path: &Path) -> Result<(), PolicyError> {

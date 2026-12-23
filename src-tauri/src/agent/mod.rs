@@ -3,16 +3,61 @@
 //! The model never touches files. It only returns a [`Plan`], which the core
 //! validates with [`crate::policy`] and shows to the user before anything runs.
 
+use crate::pictures::edit::Edit;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// One concrete file operation. There is deliberately no `Delete` variant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Step {
-    CreateFolder { path: PathBuf },
-    Move { from: PathBuf, to: PathBuf },
-    Rename { path: PathBuf, new_name: String },
+    CreateFolder {
+        path: PathBuf,
+    },
+    Move {
+        from: PathBuf,
+        to: PathBuf,
+    },
+    Rename {
+        path: PathBuf,
+        new_name: String,
+    },
+    /// An edited copy of a picture. The original is only read.
+    SaveCopy {
+        from: PathBuf,
+        to: PathBuf,
+        edit: Edit,
+    },
+    /// One PDF with a page for each picture.
+    SavePdf {
+        pages: Vec<PathBuf>,
+        to: PathBuf,
+    },
+    /// A new text file, such as descriptions of pictures.
+    SaveText {
+        to: PathBuf,
+        text: String,
+    },
+}
+
+impl Step {
+    /// The new file this step makes. Undo moves it to the recycle bin.
+    pub fn new_file(&self) -> Option<&Path> {
+        match self {
+            Step::SaveCopy { to, .. } | Step::SavePdf { to, .. } | Step::SaveText { to, .. } => {
+                Some(to)
+            }
+            _ => None,
+        }
+    }
+
+    /// The folder this step puts a file in, if that isn't the folder it is in now.
+    pub fn target_folder(&self) -> Option<&Path> {
+        match self {
+            Step::Move { to, .. } => to.parent(),
+            _ => self.new_file()?.parent(),
+        }
+    }
 }
 
 /// A plan proposed by the model for one user request.

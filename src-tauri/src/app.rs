@@ -1,16 +1,23 @@
 //! App state and the commands the UI calls.
 
 use crate::{
+    advice,
     ai::{self, Ai},
     content,
+    files::{self, FilesState},
     history::{self, RunMeta, RunResult, RunStatus, RunView, Store, UndoResult, trace},
     llm,
     memory::Memory,
     naming::{self, Facts, Style},
     policy::{self, Policy},
-    report::duplicates::{self, READ_BUDGET},
+    recent::Opened,
+    report::{
+        duplicates::{self, READ_BUDGET},
+        is_online_only,
+    },
+    scan::{FileInfo, Scan},
     settings::Settings,
-    skills::{self, Built, FileInfo, FolderSnapshot, Skill, Suggestion},
+    skills::{self, Built, FolderSnapshot, Skill, Suggestion},
 };
 use serde::Serialize;
 use std::{
@@ -18,7 +25,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -60,7 +67,33 @@ pub struct AppState {
     /// The folder TidyAI was opened with, until the window asks for it.
     opened: Mutex<Option<PathBuf>>,
     /// Set to stop the run in progress after its current step.
-    stop_run: Arc<AtomicBool>,
+    pub(crate) stop_run: Arc<AtomicBool>,
+    /// Counts the folders opened, so an older scan for the window can stop.
+    opened_count: Arc<AtomicU64>,
+    pub(crate) advice: Advice,
+    /// Questions about pictures in progress. They need the model for pictures, and
+    /// recommendations would swap it out.
+    pub(crate) seeing: AtomicU64,
+}
+
+/// The model's latest recommendations, and a way to interrupt it.
+#[derive(Default)]
+pub(crate) struct Advice {
+    /// What the model was told and what it said, so an unchanged folder is not
+    /// asked about twice.
+    last: Mutex<Option<(String, llm::Advice)>>,
+    interrupted: tokio::sync::Notify,
+    interruptions: AtomicU64,
+}
+
+impl Advice {
+    /// Something the user asked for comes before recommendations, and the model
+    /// answers one question at a time.
+    pub(crate) fn interrupt(&self) -> u64 {
+        let count = self.interruptions.fetch_add(1, Ordering::SeqCst) + 1;
+        self.interrupted.notify_waiters();
+        count
+    }
 }
 
 pub type CmdResult<T> = Result<T, String>;
@@ -84,6 +117,9 @@ impl AppState {
             changing: Arc::default(),
             opened: Mutex::default(),
             stop_run: Arc::default(),
+            opened_count: Arc::default(),
+            advice: Advice::default(),
+            seeing: AtomicU64::new(0),
             paths,
         }
     }
@@ -92,7 +128,7 @@ impl AppState {
         s.save(&self.paths.settings).map_err(err)
     }
 
-    fn policy(&self) -> Policy {
+    pub(crate) fn policy(&self) -> Policy {
         let mut folders = self.settings.lock().unwrap().folders.clone();
         folders.retain(|f| !policy::is_system_folder(f, &self.paths.home));
         Policy::new(folders)
@@ -104,7 +140,7 @@ impl AppState {
     }
 
     /// Only folders the user added in TidyAI may be read or changed.
-    fn allowed_folder(&self, path: &str) -> CmdResult<PathBuf> {
+    pub(crate) fn allowed_folder(&self, path: &str) -> CmdResult<PathBuf> {
         let p = PathBuf::from(path);
         self.refuse_system_folder(&p)?;
         if self.settings.lock().unwrap().folders.contains(&p) {
@@ -129,6 +165,10 @@ impl AppState {
     /// Notes a finished task, so the app can offer it again. Never an error: the
     /// task itself worked.
     fn remember(&self, p: &Pending) {
+        // The Home screen can't repeat what was done on the Images screen.
+        if p.built.skill == Skill::Pictures {
+            return;
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
@@ -140,6 +180,7 @@ impl AppState {
 
 pub fn on_exit(app: &AppHandle) {
     app.state::<AppState>().ai.stop();
+    crate::pictures::worker::stop();
 }
 
 // ------------------------------------------------------------------ folders ---
@@ -252,8 +293,47 @@ pub fn add_folder(state: State<'_, AppState>, path: String) -> CmdResult<()> {
     Ok(())
 }
 
+/// Looks through a folder on another thread. `keep_going` gets the number of files
+/// so far.
+pub(crate) async fn scan(
+    dir: &Path,
+    keep_going: impl FnMut(u64) -> bool + Send + 'static,
+) -> CmdResult<Arc<Scan>> {
+    let d = dir.to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || skills::scan(&d, keep_going))
+        .await
+        .map_err(err)?
+        .map(Arc::new)
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::Interrupted => "Stopped. Nothing was changed.".into(),
+            _ => format!("TidyAI can't read {}: {e}", dir.display()),
+        })
+}
+
+/// What the user can do with this folder, best first, without asking the model.
+fn suggest(state: &AppState, scan: &Scan) -> Vec<Suggestion> {
+    let habits = state.memory.lock().unwrap().habits(&scan.dir);
+    let mut list = skills::suggestions(scan);
+    advice::rank(scan, &mut list, &habits);
+    list
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedFolder {
+    #[serde(flatten)]
+    snapshot: FolderSnapshot,
+    suggestions: Vec<Suggestion>,
+}
+
+/// What is in a folder and all its subfolders, and what can be done with it.
 #[tauri::command]
-pub async fn scan_folder(state: State<'_, AppState>, path: String) -> CmdResult<FolderSnapshot> {
+pub async fn scan_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    kept: State<'_, FilesState>,
+    path: String,
+) -> CmdResult<OpenedFolder> {
     let dir = state.allowed_folder(&path)?;
     {
         let mut s = state.settings.lock().unwrap();
@@ -262,20 +342,81 @@ pub async fn scan_folder(state: State<'_, AppState>, path: String) -> CmdResult<
             let _ = state.save_settings(&s);
         }
     }
-    tauri::async_runtime::spawn_blocking(move || skills::snapshot(&dir))
-        .await
-        .map_err(err)?
-        .map_err(|e| format!("TidyAI can't read {path}: {e}"))
+    state.advice.interrupt();
+    let count = state.opened_count.clone();
+    let mine = count.fetch_add(1, Ordering::Relaxed) + 1;
+    let mut last = Instant::now();
+    let scan = scan(&dir, move |files| {
+        if last.elapsed() >= Duration::from_millis(200) {
+            last = Instant::now();
+            let _ = app.emit("scan-progress", files);
+        }
+        count.load(Ordering::Relaxed) == mine
+    })
+    .await?;
+    kept.set(scan.clone());
+    Ok(OpenedFolder {
+        snapshot: skills::snapshot(&scan),
+        suggestions: suggest(&state, &scan),
+    })
 }
 
 #[tauri::command]
 pub async fn suggestions(state: State<'_, AppState>, path: String) -> CmdResult<Vec<Suggestion>> {
     let dir = state.allowed_folder(&path)?;
+    let scan = scan(&dir, |_| true).await?;
+    Ok(suggest(&state, &scan))
+}
+
+/// Asks the AI model which suggestions this folder needs most, and why.
+#[tauri::command]
+pub async fn recommend(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> CmdResult<advice::Recommendations> {
+    let dir = state.allowed_folder(&path)?;
+    let scan = scan(&dir, |_| true).await?;
+    let list = suggest(&state, &scan);
+    let choices = advice::choices(&scan, &list);
+    // With one choice there is nothing to decide.
+    if choices.len() < 2 || state.seeing.load(Ordering::SeqCst) > 0 {
+        return Ok(advice::Recommendations {
+            overview: None,
+            suggestions: list,
+        });
+    }
     let habits = state.memory.lock().unwrap().habits(&dir);
-    tauri::async_runtime::spawn_blocking(move || skills::suggestions(&dir, &habits))
-        .await
-        .map_err(err)?
-        .map_err(err)
+    let facts = advice::facts(&scan, &list, &choices, &habits);
+    let known = state.advice.last.lock().unwrap().clone();
+    let said = match known {
+        Some((told, said)) if told == facts => said,
+        _ => {
+            let advice = &state.advice;
+            // A newer question replaces an older one.
+            let mine = advice.interrupt();
+            let said = ai::ask(&app, |server| {
+                let (facts, choices) = (&facts, &choices);
+                async move {
+                    // Only the answer is cut short. Loading the model goes on,
+                    // because whatever interrupts it needs the model too.
+                    let answer = std::pin::pin!(llm::advise(&server, facts, choices));
+                    let stop = std::pin::pin!(advice.interrupted.notified());
+                    if advice.interruptions.load(Ordering::SeqCst) != mine {
+                        return Err("Interrupted.".into());
+                    }
+                    match futures_util::future::select(answer, stop).await {
+                        futures_util::future::Either::Left((said, _)) => said,
+                        futures_util::future::Either::Right(_) => Err("Interrupted.".into()),
+                    }
+                }
+            })
+            .await?;
+            *state.advice.last.lock().unwrap() = Some((facts.clone(), said.clone()));
+            said
+        }
+    };
+    Ok(advice::apply(&scan, list, &said, &choices))
 }
 
 /// What the user typed for this folder before, newest first.
@@ -354,7 +495,7 @@ pub struct PlanPreview {
     built: Built,
 }
 
-fn store_plan(
+pub(crate) fn store_plan(
     state: &AppState,
     folder: PathBuf,
     built: Built,
@@ -437,10 +578,9 @@ pub async fn preview_request(
     request: String,
 ) -> CmdResult<PlanPreview> {
     let dir = state.allowed_folder(&path)?;
-    let d = dir.clone();
-    let context = tauri::async_runtime::spawn_blocking(move || folder_context(&d))
-        .await
-        .map_err(err)?;
+    state.advice.interrupt();
+    let scanned = scan(&dir, |_| true).await?;
+    let context = advice::describe(&scanned);
     let mut t = vec![trace("Request", request.clone())];
     let started = Instant::now();
     let (route, raw) = ai::ask(&app, |server| {
@@ -479,6 +619,7 @@ async fn build_plan(
     request: Option<String>,
     mut t: Vec<history::TraceEntry>,
 ) -> CmdResult<PlanPreview> {
+    app.state::<AppState>().advice.interrupt();
     let (built, named) = if skill == Skill::RenameByContent {
         let (built, named, read) = name_documents(app, &dir).await?;
         t.push(read);
@@ -486,15 +627,30 @@ async fn build_plan(
     } else if skill == Skill::FindDuplicates {
         (find_duplicates(app, &dir).await?, Vec::new())
     } else {
-        let d = dir.clone();
-        let built = tauri::async_runtime::spawn_blocking(move || skills::build_for(&d, skill))
-            .await
-            .map_err(err)?
-            .map_err(err)?;
+        let scan = scan(&dir, |_| true).await?;
+        let order = file_order(app, &dir).await?;
+        let built = tauri::async_runtime::spawn_blocking(move || {
+            let mut built = skills::build(&scan, skill);
+            if let Some((order, opened)) = order {
+                files::order_items(&mut built, &scan, order, &opened);
+            }
+            built
+        })
+        .await
+        .map_err(err)?;
         (built, Vec::new())
     };
     t.push(planned_trace(&built));
     store_plan(&app.state::<AppState>(), dir, built, request, t, named)
+}
+
+/// The order the user chose for files, if any, and when they were opened.
+async fn file_order(app: &AppHandle, dir: &Path) -> CmdResult<Option<(files::Order, Opened)>> {
+    let order = app.state::<AppState>().settings.lock().unwrap().file_order;
+    Ok(match order {
+        Some(o) => Some((o, files::opened_for(app, dir, o).await?)),
+        None => None,
+    })
 }
 
 /// Reading a document takes seconds, so one plan covers at most this many.
@@ -508,7 +664,7 @@ struct WorkProgress {
     percent: Option<usize>,
 }
 
-fn show_work(app: &AppHandle, title: String, detail: String, percent: Option<usize>) {
+pub(crate) fn show_work(app: &AppHandle, title: String, detail: String, percent: Option<usize>) {
     let progress = WorkProgress {
         title,
         detail,
@@ -530,7 +686,8 @@ async fn find_duplicates(app: &AppHandle, dir: &Path) -> CmdResult<Built> {
             "Listing files".into(),
             None,
         );
-        let files = skills::duplicate_candidates(&dir, &stop)?;
+        let scan = skills::scan(&dir, |_| !stop.load(Ordering::Relaxed))?;
+        let files = skills::duplicate_candidates(&scan);
         let checked = files.len() as u64;
         let mut last = Instant::now();
         let (sets, left_out) = duplicates::find_sets(files, READ_BUDGET, &stop, |bytes| {
@@ -578,14 +735,20 @@ async fn name_documents(
     dir: &Path,
 ) -> CmdResult<(Built, Named, history::TraceEntry)> {
     let state = app.state::<AppState>();
-    let files = skills::list_files(dir).map_err(err)?;
-    let mut docs = skills::documents(&files);
+    state.stop_run.store(false, Ordering::Relaxed);
+    let scan = scan(dir, |_| true).await?;
+    let mut docs = skills::documents(&scan);
+    // Reading these would download them.
+    docs.retain(|d| d.path.symlink_metadata().is_ok_and(|m| !is_online_only(&m)));
     if docs.is_empty() {
         return Err(format!(
-            "There are no documents to read in {}. TidyAI reads PDFs{}.",
+            "There are no documents to read in {} or its subfolders. TidyAI reads PDFs{}.",
             skills::folder_name(dir),
             if cfg!(windows) { " and scans" } else { "" }
         ));
+    }
+    if let Some((order, opened)) = file_order(app, dir).await? {
+        files::sort(&mut docs, order, &opened);
     }
     let waiting = docs.len().saturating_sub(MAX_DOCUMENTS);
     docs.truncate(MAX_DOCUMENTS);
@@ -593,7 +756,6 @@ async fn name_documents(
     let mut named = Vec::new();
     let mut unknown = 0;
     let mut stopped = false;
-    state.stop_run.store(false, Ordering::Relaxed);
     for (done, doc) in docs.into_iter().enumerate() {
         if state.stop_run.load(Ordering::Relaxed) {
             stopped = true;
@@ -627,8 +789,8 @@ async fn name_documents(
     }
     let read = named.len() + unknown;
     let style = state.settings.lock().unwrap().naming;
-    let style = style.unwrap_or_else(|| Style::like(files.iter().map(|f| f.name.as_str())));
-    let mut built = skills::build_names(dir, &files, &named, style);
+    let style = style.unwrap_or_else(|| Style::like(scan.files.iter().map(|f| f.name.as_str())));
+    let mut built = skills::build_names(&scan, &named, style);
     let mut notes = Vec::new();
     if unknown > 0 {
         notes.push(format!(
@@ -667,7 +829,7 @@ async fn name_documents(
 
 /// Builds the same names in another style, and remembers it for next time.
 #[tauri::command]
-pub fn restyle_names(
+pub async fn restyle_names(
     state: State<'_, AppState>,
     plan_id: String,
     style: Style,
@@ -683,26 +845,11 @@ pub fn restyle_names(
         s.naming = Some(style);
         let _ = state.save_settings(&s);
     }
-    let files = skills::list_files(&old.folder).map_err(err)?;
-    let mut built = skills::build_names(&old.folder, &files, &old.named, style);
+    let scan = scan(&old.folder, |_| true).await?;
+    let mut built = skills::build_names(&scan, &old.named, style);
     built.note = old.built.note;
     built.naming = Some(style);
     store_plan(&state, old.folder, built, old.request, old.trace, old.named)
-}
-
-/// A short, content-free description of the folder for the model.
-fn folder_context(dir: &Path) -> String {
-    match skills::snapshot(dir) {
-        Ok(s) => {
-            let types: Vec<String> = s
-                .by_type
-                .iter()
-                .map(|t| format!("{} {}", t.count, t.label))
-                .collect();
-            format!("{} ({} files: {})", s.name, s.files, types.join(", "))
-        }
-        Err(_) => skills::folder_name(dir),
-    }
 }
 
 fn meta_for(p: &Pending) -> RunMeta {
@@ -726,8 +873,12 @@ fn meta_for(p: &Pending) -> RunMeta {
 
 fn run_title(b: &Built) -> String {
     match b.skill {
-        Skill::SortByType => format!("Sorted {} by file type", b.folder_name),
-        Skill::GroupByMonth => format!("Grouped {} by month", b.folder_name),
+        Skill::SortByType => format!("Sorted loose files in {} by type", b.folder_name),
+        Skill::SortAllByType => format!("Sorted everything in {} by type", b.folder_name),
+        Skill::GroupByMonth => format!("Grouped loose files in {} by month", b.folder_name),
+        Skill::GroupAllByMonth => format!("Grouped everything in {} by month", b.folder_name),
+        Skill::PhotosByMonth => format!("Sorted photos in {} by month", b.folder_name),
+        Skill::InstallersAside => format!("Set installers in {} aside", b.folder_name),
         Skill::RenameScreenshots => {
             format!("Renamed {} screenshots by date", skills::thousands(b.moves))
         }
@@ -744,6 +895,7 @@ fn run_title(b: &Built) -> String {
         ),
         Skill::LargestFiles => format!("Found the largest files in {}", b.folder_name),
         Skill::OldestFiles => format!("Found the oldest files in {}", b.folder_name),
+        Skill::Pictures => b.title.clone(),
     }
 }
 

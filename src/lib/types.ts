@@ -114,14 +114,21 @@ export interface TypeCount {
 export interface FolderSnapshot {
   name: string;
   path: string;
+  /** Everything here counts the files in subfolders too. */
   files: number;
+  /** Files directly in the folder. */
+  loose: number;
+  folders: number;
   totalBytes: number;
   oldest: string | null;
   summary: string;
   byType: TypeCount[];
+  /** What was left out, and why. */
+  note: string | null;
+  suggestions: Suggestion[];
 }
 
-export type SuggestionId = "sort_by_type" | "group_by_month" | "largest_files" | "oldest_files" | "rename_screenshots" | "rename_by_content" | "find_duplicates";
+export type SuggestionId = "sort_by_type" | "sort_all_by_type" | "group_by_month" | "group_all_by_month" | "photos_by_month" | "installers_aside" | "largest_files" | "oldest_files" | "rename_screenshots" | "rename_by_content" | "find_duplicates";
 
 export interface Suggestion {
   id: SuggestionId;
@@ -130,6 +137,16 @@ export interface Suggestion {
   readOnly: boolean;
   /** The user does this often in this folder. */
   habit: boolean;
+  /** One of the few to start with. These come first in a list. */
+  recommended: boolean;
+  /** Why the AI model picked it. */
+  reason: string | null;
+}
+
+export interface Recommendations {
+  /** What the AI model says about the folder. */
+  overview: string | null;
+  suggestions: Suggestion[];
 }
 
 export interface PlanGroup {
@@ -206,7 +223,7 @@ export interface TraceEntry {
 export type StepState = "pending" | "done" | "skipped" | "undone";
 
 export interface HistoryStep {
-  op: "create folder" | "move" | "rename";
+  op: "create folder" | "move" | "rename" | "save copy" | "save PDF" | "save text";
   detail: string;
   state: StepState;
   error?: string;
@@ -216,7 +233,7 @@ export interface HistoryStep {
 export interface HistoryRun {
   id: string;
   title: string;
-  kind: SuggestionId;
+  kind: SuggestionId | "pictures";
   folder: string;
   folderName: string;
   /** Unix seconds. */

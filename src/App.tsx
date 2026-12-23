@@ -6,6 +6,7 @@ import { useShortcuts } from "./lib/shortcuts";
 import type { AllowedFolder, PlanPreview, RunResult } from "./lib/types";
 import { Done } from "./screens/Done";
 import { History } from "./screens/History";
+import { Images } from "./screens/Images";
 import { PickFolder } from "./screens/PickFolder";
 import { Preview } from "./screens/Preview";
 import { Reports } from "./screens/Reports";
@@ -22,6 +23,9 @@ export default function App() {
   const [folders, setFolders] = useState<AllowedFolder[]>([]);
   const [folder, setFolder] = useState<string | null>(null);
   const [home, setHome] = useState<HomeView>({ kind: "snapshot" });
+
+  const [imagesOpened, setImagesOpened] = useState(false);
+  if (section === "images" && !imagesOpened) setImagesOpened(true);
 
   // Changes to scan the folder on screen again.
   const [scan, setScan] = useState(0);
@@ -143,7 +147,9 @@ export default function App() {
   }
 
   let content;
-  if (section === "reports") {
+  if (section === "images") {
+    content = null;
+  } else if (section === "reports") {
     content = <Reports folders={folders} />;
   } else if (section === "history") {
     content = <History />;
@@ -197,6 +203,12 @@ export default function App() {
       />
       <div className="stack spacer" style={{ minWidth: 0 }}>
         {content}
+        {/* Stays mounted once opened, because looking at many pictures takes minutes. */}
+        {imagesOpened && (
+          <div className="stack spacer" style={{ minHeight: 0, display: section === "images" ? undefined : "none" }}>
+            <Images folders={folders} startFolder={folder} onFoldersChanged={refreshFolders} onHistory={() => setSection("history")} />
+          </div>
+        )}
       </div>
       <DropFolder onDrop={addAndOpen} />
       {openErrorToast}

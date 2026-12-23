@@ -17,13 +17,22 @@
 ## v0.3: Clean up
 - [x] Duplicate finder (hash-based)
 - [x] Large and old file finder
+- [x] Look through subfolders, and recommend actions with the local model
 - [ ] Linux AppImage and .deb
 
 ## v0.4: Choice of model
 - [x] Model picker based on available RAM
 - [x] Optional smaller model for 4 GB machines
 
+## v1.1: Images
+- [x] Rename, sort, find and describe pictures with a local vision model
+- [x] Copy the text in pictures, on every system
+- [x] Sort photos by month taken; find look-alikes and blurry photos
+- [x] Edit copies: resize, convert, turn, crop, black and white, remove private details, PDF
+- [ ] Remove the background of a picture (needs one more model)
+- [ ] HEIC photos on Linux
+
 ## Later
 - Signed installers and auto-update
 - Translations
-- More tools (photo sorting by EXIF, reading text in pictures on macOS and Linux)
+- Renaming scans by content on macOS and Linux
