@@ -119,7 +119,7 @@ export interface FolderSnapshot {
   byType: TypeCount[];
 }
 
-export type SuggestionId = "sort_by_type" | "group_by_month" | "largest_files" | "oldest_files" | "rename_screenshots";
+export type SuggestionId = "sort_by_type" | "group_by_month" | "largest_files" | "oldest_files" | "rename_screenshots" | "rename_by_content";
 
 export interface Suggestion {
   id: SuggestionId;
@@ -163,6 +163,16 @@ export interface PlanPreview {
   before: { name: string; size: string }[];
   beforeTotal: number;
   groups: PlanGroup[];
+  /** Something to know about files that are not in the plan. */
+  note?: string;
+  /** The style of the new names, when it can be changed. */
+  naming?: NamingStyle;
+}
+
+export interface NamingStyle {
+  date: "first" | "last" | "none";
+  separator: "space" | "dash" | "underscore";
+  lowercase: boolean;
 }
 
 export interface RunResult {

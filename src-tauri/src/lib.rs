@@ -3,6 +3,7 @@
 pub mod agent;
 pub mod ai;
 pub mod app;
+pub mod content;
 pub mod download;
 pub mod executor;
 pub mod hardware;
@@ -11,6 +12,7 @@ pub mod journal;
 pub mod llm;
 pub mod memory;
 pub mod models;
+pub mod naming;
 pub mod policy;
 pub mod settings;
 pub mod skills;
@@ -129,6 +131,7 @@ pub fn run() {
             app::suggestions,
             app::preview_suggestion,
             app::preview_request,
+            app::restyle_names,
             app::record_view,
             app::apply_plan,
             app::stop_run,

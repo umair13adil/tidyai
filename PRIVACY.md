@@ -6,7 +6,7 @@ TidyAI is a desktop app by Umair Adil that organizes files on your computer. It 
 
 ## What TidyAI reads
 
-TidyAI only looks inside folders you add. It reads file names, sizes, dates and types to show what is in a folder and to suggest changes.
+TidyAI only looks inside folders you add. It reads file names, sizes, dates and types to show what is in a folder and to suggest changes. When you ask it to rename documents by content, it also reads the text at the start of PDFs and scans. That happens on your computer, and the text is not kept.
 
 ## The AI model
 
@@ -16,7 +16,8 @@ Typed requests are read by an AI model that runs on your computer. Your requests
 
 These stay on your computer, in TidyAI's app data folder:
 
-- your settings and the folders you added
+- your settings, the folders you added and how you like files to be named
+- the tasks you repeat and your latest requests, which you can clear or turn off in Settings
 - the AI model you downloaded
 - a history of requests and changes, including file names and folder paths, so you can undo them
 - technical logs of the AI model

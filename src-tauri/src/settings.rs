@@ -21,6 +21,8 @@ pub struct Settings {
     pub last_folder: Option<PathBuf>,
     /// What the user chose the last time a new name was taken.
     pub skip_clashes: bool,
+    /// How the user likes documents to be named. None until they choose.
+    pub naming: Option<crate::naming::Style>,
 }
 
 impl Default for Settings {
@@ -32,6 +34,7 @@ impl Default for Settings {
             use_gpu: true,
             last_folder: None,
             skip_clashes: false,
+            naming: None,
         }
     }
 }
