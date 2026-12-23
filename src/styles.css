@@ -1183,6 +1183,27 @@ ul.model-list {
   color: var(--teal);
 }
 
+/* ---------- reports ---------- */
+
+.main.report {
+  gap: 16px;
+}
+
+.report-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.report-frame {
+  flex: 1;
+  min-height: 360px;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

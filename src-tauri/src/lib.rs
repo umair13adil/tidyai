@@ -14,6 +14,7 @@ pub mod memory;
 pub mod models;
 pub mod naming;
 pub mod policy;
+pub mod report;
 pub mod settings;
 pub mod skills;
 pub mod tools;
@@ -103,6 +104,7 @@ pub fn run() {
                 resources: p.resource_dir().ok(),
             };
             tauri_app.manage(app::AppState::new(paths));
+            tauri_app.manage(report::commands::ReportState::default());
             ai::watch_idle(tauri_app.handle().clone());
             Ok(())
         })
@@ -141,6 +143,13 @@ pub fn run() {
             app::remove_folder,
             app::set_history_days,
             app::clear_history,
+            report::commands::report_status,
+            report::commands::report_choose_folder,
+            report::commands::report_start,
+            report::commands::report_close,
+            report::commands::report_render,
+            report::commands::report_save,
+            report::commands::report_reveal,
             app::open_notices,
         ])
         .build(tauri::generate_context!())

@@ -19,6 +19,8 @@ import type {
   ModelStatus,
   NamingStyle,
   PlanPreview,
+  RenderedReport,
+  ReportStatus,
   RunResult,
   Settings,
   SuggestedFolder,
@@ -70,6 +72,16 @@ export const tidy = {
   stopRun: () => invoke<void>("stop_run"),
   undoRun: (runId: string) => invoke<UndoResult>("undo_run", { runId }),
   history: () => invoke<HistoryRun[]>("history"),
+
+  reportStatus: () => invoke<ReportStatus>("report_status"),
+  /** Opens the system folder picker. Null if the user cancels. */
+  chooseReportFolder: () => invoke<string | null>("report_choose_folder"),
+  startReport: (path: string) => invoke<void>("report_start", { path }),
+  closeReport: () => invoke<void>("report_close"),
+  renderReport: (showNames: boolean) => invoke<RenderedReport>("report_render", { showNames }),
+  /** Asks where to save. Returns the file name, or null if the user cancels. */
+  saveReport: (showNames: boolean) => invoke<string | null>("report_save", { showNames }),
+  revealReport: () => invoke<void>("report_reveal"),
 
   settings: () => invoke<Settings>("settings"),
   removeFolder: (path: string) => invoke<Settings>("remove_folder", { path }),
@@ -130,6 +142,25 @@ export function useModelStatus(): ModelStatus {
     setStatus(current);
     return () => {
       listeners.delete(setStatus);
+    };
+  }, []);
+  return status;
+}
+
+/** Live state of the folder report. Null until the first answer arrives. */
+export function useReportStatus(): ReportStatus | null {
+  const [status, setStatus] = useState<ReportStatus | null>(null);
+  useEffect(() => {
+    let live = true;
+    // Listen first, then ask, so no change in between is missed.
+    const unlisten = listen<ReportStatus>("report-status", (e) => live && setStatus(e.payload));
+    unlisten
+      .then(() => tidy.reportStatus())
+      .then((s) => live && setStatus((current) => current ?? s))
+      .catch(() => live && setStatus({ state: "idle" }));
+    return () => {
+      live = false;
+      unlisten.then((stop) => stop()).catch(() => {});
     };
   }, []);
   return status;
