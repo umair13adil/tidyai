@@ -108,7 +108,7 @@ export function ModelStatusPanel() {
         tagClass: "",
         icon: "download",
         title: "Downloading the AI model",
-        text: `${formatBytes(status.downloadedBytes)} of ${formatBytes(status.totalBytes)} · ${status.paused ? "paused" : formatTimeLeft(status.secondsLeft)}. If the connection drops, Tidy continues from where it stopped when you try again.`,
+        text: `${formatBytes(status.downloadedBytes)} of ${formatBytes(status.totalBytes)} · ${status.paused ? "paused" : formatTimeLeft(status.secondsLeft)}. Continues on its own if the connection drops.`,
       };
       extra = (
         <div className="row">

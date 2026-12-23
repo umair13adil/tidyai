@@ -20,7 +20,9 @@ pub struct CatalogModel {
     pub quant: &'static str,
     pub file: &'static str,
     pub url: &'static str,
-    pub approx_bytes: u64,
+    pub bytes: u64,
+    /// Pinned, so Tidy refuses a file that was changed after this release.
+    pub sha256: &'static str,
     pub basic: bool,
 }
 
@@ -28,8 +30,9 @@ pub const STANDARD: CatalogModel = CatalogModel {
     name: "Qwen3 4B",
     quant: "Q4_K_M",
     file: "Qwen3-4B-Q4_K_M.gguf",
-    url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
-    approx_bytes: 2_500_000_000,
+    url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af0bd68f40445458f3869b/Qwen3-4B-Q4_K_M.gguf",
+    bytes: 2_497_280_256,
+    sha256: "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
     basic: false,
 };
 
@@ -37,8 +40,9 @@ pub const SMALL: CatalogModel = CatalogModel {
     name: "Qwen3 1.7B",
     quant: "Q4_K_M",
     file: "Qwen3-1.7B-Q4_K_M.gguf",
-    url: "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
-    approx_bytes: 1_100_000_000,
+    url: "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/d7f544eead698dbd1f15126ef60b45a1e1933222/Qwen3-1.7B-Q4_K_M.gguf",
+    bytes: 1_107_409_472,
+    sha256: "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897",
     basic: true,
 };
 

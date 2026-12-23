@@ -33,10 +33,11 @@ Tidy has three parts that run on the user's machine:
 
 ## Model runtime
 
-- llama.cpp's `llama-server` ships as a Tauri **sidecar** (`src-tauri/binaries/llama-server-<target-triple>`).
+- llama.cpp's `llama-server` ships with the app, with the libraries it needs, (`src-tauri/engine/llama-server`).
 - Builds: **Metal** on macOS, **Vulkan** on Windows and Linux, with a CPU fallback.
 - Default model: **Qwen3 4B Instruct, Q4_K_M** (~2.5 GB), downloaded on first run into the app data folder.
-- The server listens on `127.0.0.1` only, on a random free port.
+- The server listens on `127.0.0.1` only, on a random free port, and needs a key that changes on every start.
+- Model downloads are pinned to one revision and SHA-256 in `models.rs`.
 
 ## Key decisions
 

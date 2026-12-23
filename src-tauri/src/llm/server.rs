@@ -12,11 +12,25 @@ pub struct Server {
     child: Child,
     pub port: u16,
     pub log: PathBuf,
+    /// Random per start, so other programs and web pages can't use the server.
+    key: String,
+    #[cfg(windows)]
+    _job: Option<job::Job>,
+}
+
+/// Where to reach a running server.
+#[derive(Debug, Clone)]
+pub struct Endpoint {
+    pub url: String,
+    pub key: String,
 }
 
 impl Server {
-    pub fn base_url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
+    pub fn endpoint(&self) -> Endpoint {
+        Endpoint {
+            url: format!("http://127.0.0.1:{}", self.port),
+            key: self.key.clone(),
+        }
     }
 
     /// True while the process is still running.
@@ -51,31 +65,38 @@ fn target_triple() -> &'static str {
     }
 }
 
-/// Where llama-server can be: bundled next to Tidy, fetched into
-/// `src-tauri/binaries` for development, or installed on the system.
-pub fn find_binary() -> Option<PathBuf> {
-    let mut candidates = Vec::new();
+/// Where llama-server can be: in the `engine` folder that ships with Tidy, fetched
+/// into `src-tauri/engine` for development, or installed on the system.
+///
+/// The installed Windows app only ever runs the copy it came with.
+pub fn find_binary(resources: Option<&Path>) -> Option<PathBuf> {
+    let engine = |dir: &Path| dir.join("engine").join(exe_name("llama-server"));
+    let mut candidates: Vec<PathBuf> = resources.map(engine).into_iter().collect();
     let sidecar = exe_name(&format!("llama-server-{}", target_triple()));
     if let Some(dir) = env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
     {
+        candidates.push(engine(&dir));
         candidates.push(dir.join(exe_name("llama-server")));
         candidates.push(dir.join(&sidecar));
     }
     if cfg!(debug_assertions) {
+        candidates.push(engine(Path::new(env!("CARGO_MANIFEST_DIR"))));
         candidates.push(
             Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("binaries")
                 .join(&sidecar),
         );
     }
-    if let Some(path) = env::var_os("PATH") {
-        candidates.extend(env::split_paths(&path).map(|d| d.join(exe_name("llama-server"))));
-    }
-    // Apps opened from the Dock or Start menu don't get the shell's PATH.
-    for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
-        candidates.push(Path::new(dir).join("llama-server"));
+    if cfg!(any(debug_assertions, not(windows))) {
+        if let Some(path) = env::var_os("PATH") {
+            candidates.extend(env::split_paths(&path).map(|d| d.join(exe_name("llama-server"))));
+        }
+        // Apps opened from the Dock don't get the shell's PATH.
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
+            candidates.push(Path::new(dir).join("llama-server"));
+        }
     }
     candidates.into_iter().find(|p| p.is_file())
 }
@@ -92,12 +113,19 @@ pub fn start(binary: &Path, model: &Path, context: u32, log: &Path) -> std::io::
     let out = fs::File::create(log)?;
     let err = out.try_clone()?;
     let port = free_port()?;
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).map_err(|e| std::io::Error::other(e.to_string()))?;
+    let key: String = random.iter().map(|b| format!("{b:02x}")).collect();
     let mut cmd = Command::new(binary);
     cmd.arg("--model")
         .arg(model)
         .args(["--host", "127.0.0.1", "--port", &port.to_string()])
         .args(["--ctx-size", &context.to_string()])
-        .args(["--n-gpu-layers", "99", "--jinja"])
+        // One request at a time, and no cache of old prompts: it can grow to 8 GB.
+        .args(["--parallel", "1", "--cache-ram", "0"])
+        .args(["--cors-origins", "localhost", "--jinja", "--offline"])
+        // Passed in the environment because other users can read a command line.
+        .env("LLAMA_API_KEY", &key)
         .stdin(Stdio::null())
         .stdout(out)
         .stderr(err);
@@ -109,7 +137,10 @@ pub fn start(binary: &Path, model: &Path, context: u32, log: &Path) -> std::io::
     }
     let child = cmd.spawn()?;
     Ok(Server {
+        #[cfg(windows)]
+        _job: job::Job::holding(&child),
         child,
+        key,
         port,
         log: log.to_path_buf(),
     })
@@ -147,4 +178,55 @@ pub async fn wait_ready(
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     Err("the model took too long to load".into())
+}
+
+/// A Windows job closes everything in it when Tidy exits, even after a crash, so
+/// llama-server never keeps running in the background.
+#[cfg(windows)]
+mod job {
+    use std::{mem::size_of, os::windows::io::AsRawHandle, process::Child, ptr::null};
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, HANDLE},
+        System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+            SetInformationJobObject,
+        },
+    };
+
+    pub struct Job(HANDLE);
+
+    // SAFETY: a job handle can be used and closed from any thread.
+    unsafe impl Send for Job {}
+
+    impl Job {
+        /// None if Windows refuses. The server still stops when Tidy exits normally.
+        pub fn holding(child: &Child) -> Option<Self> {
+            // SAFETY: the pointers are valid for the calls, and the sizes match.
+            unsafe {
+                let handle = CreateJobObjectW(null(), null());
+                if handle.is_null() {
+                    return None;
+                }
+                let job = Self(handle);
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let set = SetInformationJobObject(
+                    handle,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const info).cast(),
+                    size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                );
+                (set != 0 && AssignProcessToJobObject(handle, child.as_raw_handle()) != 0)
+                    .then_some(job)
+            }
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // SAFETY: the handle is ours and is closed once.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
 }

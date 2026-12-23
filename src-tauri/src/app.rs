@@ -30,6 +30,8 @@ pub struct Paths {
     pub logs: PathBuf,
     pub home: PathBuf,
     pub cache: Option<PathBuf>,
+    /// Files that ship with the app, including the AI engine.
+    pub resources: Option<PathBuf>,
 }
 
 struct Pending {
@@ -176,11 +178,15 @@ async fn start_model(app: AppHandle, model: PathBuf) {
     set_status(&app, ModelStatus::WarmingUp);
     let state = app.state::<AppState>();
     state.server.lock().unwrap().take();
-    let Some(binary) = server::find_binary() else {
+    let Some(binary) = server::find_binary(state.paths.resources.as_deref()) else {
         set_status(
             &app,
             ModelStatus::Failed {
-                message: "Tidy couldn't find llama-server. Install llama.cpp, or run scripts/fetch-llama-server.".into(),
+                message: if cfg!(any(debug_assertions, not(windows))) {
+                    "Tidy couldn't find llama-server. Install llama.cpp, or run scripts/fetch-llama-server.".into()
+                } else {
+                    "Part of Tidy is missing. Install Tidy again to fix it.".into()
+                },
             },
         );
         return;
@@ -198,7 +204,7 @@ async fn start_model(app: AppHandle, model: PathBuf) {
             return;
         }
     };
-    let base = started.base_url();
+    let base = started.endpoint().url;
     *state.server.lock().unwrap() = Some(started);
     let alive = || {
         app.state::<AppState>()
@@ -295,7 +301,7 @@ pub fn get_model(state: State<'_, AppState>) -> ModelInfo {
             ModelInfo {
                 name: rec.name.into(),
                 quant: rec.quant.into(),
-                size_bytes: rec.approx_bytes,
+                size_bytes: rec.bytes,
                 context_tokens: CONTEXT_TOKENS,
                 backend: backend.into(),
                 tier: if rec.basic { "basic" } else { "standard" },
@@ -376,7 +382,7 @@ pub async fn start_model_download(
     let part_len = std::fs::metadata(dest.with_extension("gguf.part"))
         .map(|m| m.len())
         .unwrap_or(0);
-    let needed = model.approx_bytes.saturating_sub(part_len) + 1_000_000_000;
+    let needed = model.bytes.saturating_sub(part_len) + 1_000_000_000;
     if let Some(free) = free_space(&state.paths.models)
         && free < needed
     {
@@ -385,7 +391,7 @@ pub async fn start_model_download(
             ModelStatus::LowDisk {
                 needed_bytes: needed,
                 free_bytes: free,
-                smaller_model_bytes: models::SMALL.approx_bytes,
+                smaller_model_bytes: models::SMALL.bytes,
             },
         );
         return Ok(());
@@ -397,7 +403,7 @@ pub async fn start_model_download(
         &app,
         ModelStatus::Downloading {
             downloaded_bytes: part_len,
-            total_bytes: model.approx_bytes,
+            total_bytes: model.bytes,
             seconds_left: None,
             paused: false,
         },
@@ -405,7 +411,7 @@ pub async fn start_model_download(
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         let progress_app = app2.clone();
-        let result = download::download(model.url, &dest, cancel, move |p| {
+        let result = download::download(&model, &dest, cancel, move |p| {
             set_status(
                 &progress_app,
                 ModelStatus::Downloading {
@@ -672,7 +678,7 @@ pub async fn preview_request(
         .lock()
         .unwrap()
         .as_ref()
-        .map(|s| s.base_url())
+        .map(|s| s.endpoint())
         .ok_or("The AI model isn't running yet.")?;
     let d = dir.clone();
     let context = tauri::async_runtime::spawn_blocking(move || folder_context(&d))

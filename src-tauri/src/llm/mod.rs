@@ -62,7 +62,7 @@ pub fn parse_route(content: &str) -> Result<Route, String> {
 /// Ask the model which skill fits `request`. `context` is a short description of
 /// the folder (counts by type and a few names), never file contents.
 pub async fn route(
-    base_url: &str,
+    server: &server::Endpoint,
     request: &str,
     context: &str,
 ) -> Result<(Route, String), String> {
@@ -80,7 +80,8 @@ pub async fn route(
         }
     });
     let resp = reqwest::Client::new()
-        .post(format!("{base_url}/v1/chat/completions"))
+        .post(format!("{}/v1/chat/completions", server.url))
+        .bearer_auth(&server.key)
         .json(&body)
         .timeout(Duration::from_secs(90))
         .send()

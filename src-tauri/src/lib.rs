@@ -34,11 +34,22 @@ fn check_plan(plan_json: String, allowed_roots: Vec<String>) -> Result<agent::Pl
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Must come first. A second launch shows the window that is already open,
+        // so two copies never change files at the same time.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|tauri_app| {
             let p = tauri_app.path();
-            let data = p.app_data_dir()?;
+            // Models are large and undo history describes this computer, so neither
+            // belongs in the Windows roaming profile.
+            let data = p.app_local_data_dir()?;
+            settings::move_old_data(&p.app_data_dir()?, &data);
             let paths = app::Paths {
                 settings: data.join("settings.json"),
                 journal: data.join("journal"),
@@ -46,6 +57,7 @@ pub fn run() {
                 logs: p.app_log_dir().unwrap_or_else(|_| data.join("logs")),
                 home: p.home_dir()?,
                 cache: p.cache_dir().ok(),
+                resources: p.resource_dir().ok(),
             };
             tauri_app.manage(app::AppState::new(paths));
             app::on_launch(tauri_app.handle());

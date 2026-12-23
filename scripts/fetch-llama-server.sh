@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Downloads a pinned llama.cpp release for this machine, verifies its checksum and
-# installs `llama-server` as src-tauri/binaries/llama-server-<target-triple>.
+# installs `llama-server` and the libraries it needs in src-tauri/engine/.
 #
 # To upgrade: change TAG here and in fetch-llama-server.ps1, and update the SHA-256
 # values from https://github.com/ggml-org/llama.cpp/releases
@@ -8,22 +8,22 @@ set -euo pipefail
 
 TAG="b13327"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DEST="$ROOT/src-tauri/binaries"
+DEST="$ROOT/src-tauri/engine"
 
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64)
-    TRIPLE="aarch64-apple-darwin"; PLATFORM="macos-arm64"
+    PLATFORM="macos-arm64"
     SHA="362037b54d1471682ce5fc1c5fdeaaa63862ea0036c444ee2fdaf38370260a18" ;;
   Linux-x86_64)
-    TRIPLE="x86_64-unknown-linux-gnu"; PLATFORM="ubuntu-vulkan-x64"
+    PLATFORM="ubuntu-vulkan-x64"
     SHA="311e66c056bab2c09c9ff85c72f5cb78d2dc63278c18e16bc8e925f460d74aa4" ;;
   Linux-aarch64)
-    TRIPLE="aarch64-unknown-linux-gnu"; PLATFORM="ubuntu-vulkan-arm64"
+    PLATFORM="ubuntu-vulkan-arm64"
     SHA="4d97c40b413e75c82f5af4aa3ea1fdc25f394d1e7d43c063e293d6b613a40070" ;;
   *)
     echo "No prebuilt llama.cpp for $(uname -s)-$(uname -m)." >&2
     echo "Build it from source: https://github.com/ggml-org/llama.cpp" >&2
-    echo "Then copy llama-server to $DEST/llama-server-<target-triple>" >&2
+    echo "Then copy llama-server to $DEST/llama-server" >&2
     exit 1 ;;
 esac
 
@@ -53,8 +53,14 @@ if [ -z "$BIN" ]; then
 fi
 
 mkdir -p "$DEST"
-# Copy the server together with the shared libraries it loads from its own folder.
-cp -R "$(dirname "$BIN")"/. "$DEST/"
-mv -f "$DEST/llama-server" "$DEST/llama-server-$TRIPLE"
-chmod +x "$DEST/llama-server-$TRIPLE"
-echo "Installed $DEST/llama-server-$TRIPLE"
+# Copy the server, the libraries it loads from its own folder and the licenses.
+# The other command line tools in the archive are not needed.
+SRC="$(dirname "$BIN")"
+cp -f "$BIN" "$DEST/"
+find "$SRC" -maxdepth 1 \( -name '*.so*' -o -name '*.dylib' -o -name '*.metal' -o -name 'LICENSE*' \) \
+  ! -name '*rpc*' ! -name '*-bench-impl*' ! -name '*-cli-impl*' ! -name '*-completion-impl*' \
+  ! -name '*-fit-params-impl*' ! -name '*-perplexity-impl*' ! -name '*-quantize-impl*' \
+  -exec cp -Rf {} "$DEST/" \;
+chmod +x "$DEST/llama-server"
+"$DEST/llama-server" --version
+echo "Installed $DEST/llama-server"

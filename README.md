@@ -149,7 +149,7 @@ git clone https://github.com/umair13adil/tidyai.git
 cd tidyai
 pnpm install
 
-# Download the llama.cpp server binary for your platform into src-tauri/binaries/
+# Download the llama.cpp server binary for your platform into src-tauri/engine/
 # (Intel Macs: no prebuilt binary is available, build llama.cpp from source)
 ./scripts/fetch-llama-server.sh        # macOS (Apple Silicon) / Linux
 # .\scripts\fetch-llama-server.ps1     # Windows (PowerShell)
@@ -160,7 +160,8 @@ pnpm tauri dev
 ### Build an installer
 
 ```bash
-pnpm tauri build
+# Fetch llama-server first (above): it ships inside the installer.
+pnpm run bundle
 ```
 
 Installers are written to `src-tauri/target/release/bundle/`.
@@ -182,7 +183,7 @@ tidy/
 │   │   ├── tools/          # Built-in tools: organize, rename, duplicates, summary
 │   │   ├── lib.rs          # Tauri app setup and commands
 │   │   └── main.rs         # Entry point
-│   ├── binaries/           # llama-server sidecar (downloaded, not committed)
+│   ├── engine/             # llama-server and its libraries (downloaded, not committed)
 │   ├── capabilities/       # Tauri permission files
 │   ├── icons/              # App icons (generated from assets/logo)
 │   └── tauri.conf.json

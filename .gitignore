@@ -12,6 +12,7 @@ src-tauri/gen/schemas/
 # llama-server sidecar (fetched by scripts/fetch-llama-server.*)
 src-tauri/binaries/*
 !src-tauri/binaries/.gitkeep
+src-tauri/engine/
 
 # Model weights (several GB, downloaded separately)
 models/*

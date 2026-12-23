@@ -46,12 +46,12 @@ cargo test   --manifest-path src-tauri/Cargo.toml
 .\scripts\fetch-llama-server.ps1         # Windows
 ```
 
-This installs a pinned, checksum-verified build into `src-tauri/binaries/`. In development Tidy starts it from there; it also finds `llama-server` on your `PATH` or in Homebrew's folders.
+This installs a pinned, checksum-verified build into `src-tauri/engine/`. In development Tidy starts it from there; it also finds `llama-server` on your `PATH` or in Homebrew's folders.
 Intel Macs have no prebuilt binary, so build [llama.cpp](https://github.com/ggml-org/llama.cpp) from source.
 
 ## Where Tidy keeps its data
 
-Everything stays in the app data folder (for example `~/Library/Application Support/io.github.umair13adil.tidy/` on macOS):
+Everything stays in the local app data folder (`%LOCALAPPDATA%\io.github.umair13adil.tidy\` on Windows, `~/Library/Application Support/io.github.umair13adil.tidy/` on macOS, `~/.local/share/io.github.umair13adil.tidy/` on Linux):
 
 - `settings.json`: the folders Tidy may use and the chosen model file
 - `models/`: models Tidy downloaded itself
