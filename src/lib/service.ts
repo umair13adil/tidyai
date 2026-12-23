@@ -12,7 +12,10 @@ import type {
   Hardware,
   HistoryRun,
   LaunchInfo,
+  Memory,
+  ModelDownload,
   ModelInfo,
+  ModelLibrary,
   ModelStatus,
   PlanPreview,
   RunResult,
@@ -32,8 +35,20 @@ export const tidy = {
   /** Looks for GGUF files from llama.cpp, Hugging Face, LM Studio and Ollama. */
   detectModels: () => invoke<FoundModel[]>("detect_models"),
   useModel: (path: string) => invoke<void>("use_model", { path }),
-  startModelDownload: (smaller = false) => invoke<void>("start_model_download", { smaller }),
+  /** Downloads a model from the library, or the recommended one. */
+  startModelDownload: (id?: string) => invoke<void>("start_model_download", { id: id ?? null }),
   pauseModelDownload: (paused: boolean) => invoke<void>("pause_model_download", { paused }),
+  modelLibrary: () => invoke<ModelLibrary>("model_library"),
+  removeModel: (id: string) => invoke<void>("remove_model", { id }),
+  /** Starts loading the model, so a request typed next gets a faster answer. */
+  wakeModel: () => invoke<void>("wake_model"),
+  setUseGpu: (on: boolean) => invoke<void>("set_use_gpu", { on }),
+  onDownload: (fn: (d: ModelDownload | null) => void) => listen<ModelDownload | null>("model-download", (e) => fn(e.payload)),
+
+  recentRequests: (path: string) => invoke<string[]>("recent_requests", { path }),
+  memory: () => invoke<Memory>("get_memory"),
+  setMemoryOn: (on: boolean) => invoke<Memory>("set_memory_on", { on }),
+  clearMemory: () => invoke<Memory>("clear_memory"),
 
   suggestedFolders: () => invoke<SuggestedFolder[]>("suggested_folders"),
   addFolder: (path: string) => invoke<void>("add_folder", { path }),
@@ -43,8 +58,12 @@ export const tidy = {
   previewRequest: (path: string, request: string) => invoke<PlanPreview>("preview_request", { path, request }),
   /** Saves a read-only result (largest or oldest files) to History. */
   recordView: (planId: string) => invoke<void>("record_view", { planId }),
-  /** Applies a previewed plan, except the changes whose `step` is in `excluded`. */
-  applyPlan: (planId: string, excluded: number[]) => invoke<RunResult>("apply_plan", { planId, excluded }),
+  /**
+   * Applies a previewed plan, except the changes whose `step` is in `excluded`.
+   * `skipClashes` is remembered for next time. Null if there was nothing to choose.
+   */
+  applyPlan: (planId: string, excluded: number[], skipClashes: boolean | null) =>
+    invoke<RunResult>("apply_plan", { planId, excluded, skipClashes }),
   stopRun: () => invoke<void>("stop_run"),
   undoRun: (runId: string) => invoke<UndoResult>("undo_run", { runId }),
   history: () => invoke<HistoryRun[]>("history"),
@@ -117,9 +136,13 @@ export function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+export function percentOf(d: { downloadedBytes: number; totalBytes: number }): number {
+  return d.totalBytes === 0 ? 0 : Math.floor((d.downloadedBytes / d.totalBytes) * 100);
+}
+
 export function downloadPercent(status: ModelStatus): number {
-  if (status.state !== "downloading" || status.totalBytes === 0) return 0;
-  return Math.floor((status.downloadedBytes / status.totalBytes) * 100);
+  if (status.state !== "downloading") return 0;
+  return percentOf(status);
 }
 
 /** "1 file", "25 files" */
@@ -135,11 +158,25 @@ export function formatBytes(bytes: number): string {
   return `${bytes} B`;
 }
 
+/** "120 MB of 2.5 GB · about 3 minutes left" */
+export function describeDownload(d: { downloadedBytes: number; totalBytes: number; secondsLeft: number | null; paused: boolean }): string {
+  if (d.downloadedBytes >= d.totalBytes) return "Checking the downloaded file";
+  return `${formatBytes(d.downloadedBytes)} of ${formatBytes(d.totalBytes)} · ${d.paused ? "paused" : formatTimeLeft(d.secondsLeft)}`;
+}
+
 export function formatTimeLeft(seconds: number | null): string {
   if (seconds === null) return "working out time left";
   if (seconds < 60) return "less than a minute left";
   const minutes = Math.round(seconds / 60);
   return `about ${minutes} minute${minutes === 1 ? "" : "s"} left`;
+}
+
+/** "this PC: 16 GB memory, NVIDIA GeForce RTX 3060 (12 GB)" */
+export function describeHardware(hw: Hardware): string {
+  const parts = [`${hw.memoryGb} GB memory`];
+  if (hw.gpu) parts.push(hw.gpu.dedicated ? `${hw.gpu.name} (${Math.round(hw.gpu.memoryGb)} GB)` : hw.gpu.name);
+  else if (hw.cpu) parts.push(hw.cpu);
+  return parts.join(", ");
 }
 
 /** What to tell the user when Undo could not put everything back. Null if it did. */

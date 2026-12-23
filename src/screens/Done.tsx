@@ -104,7 +104,7 @@ export function Done({ result, folder, onPreview, onHistory }: Props) {
         </section>
       )}
 
-      <RequestBox folderName={result.folderName} onSubmit={async (text) => onPreview(await tidy.previewRequest(folder, text))} />
+      <RequestBox folder={folder} folderName={result.folderName} onSubmit={async (text) => onPreview(await tidy.previewRequest(folder, text))} />
     </main>
   );
 }

@@ -106,7 +106,15 @@ fn free_port() -> std::io::Result<u16> {
 }
 
 /// Start llama-server on 127.0.0.1 and a free port. Output goes to `log`.
-pub fn start(binary: &Path, model: &Path, context: u32, log: &Path) -> std::io::Result<Server> {
+///
+/// With `gpu` off, the processor does all the work.
+pub fn start(
+    binary: &Path,
+    model: &Path,
+    context: u32,
+    gpu: bool,
+    log: &Path,
+) -> std::io::Result<Server> {
     if let Some(dir) = log.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -124,17 +132,17 @@ pub fn start(binary: &Path, model: &Path, context: u32, log: &Path) -> std::io::
         // One request at a time, and no cache of old prompts: it can grow to 8 GB.
         .args(["--parallel", "1", "--cache-ram", "0"])
         .args(["--cors-origins", "localhost", "--jinja", "--offline"])
+        // Enough detail to tell what runs the model. Requests are not logged.
+        .args(["--log-verbosity", "4"])
         // Passed in the environment because other users can read a command line.
         .env("LLAMA_API_KEY", &key)
         .stdin(Stdio::null())
         .stdout(out)
         .stderr(err);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+    if !gpu {
+        cmd.args(["--device", "none"]);
     }
+    hide_window(&mut cmd);
     let child = cmd.spawn()?;
     Ok(Server {
         #[cfg(windows)]
@@ -144,6 +152,38 @@ pub fn start(binary: &Path, model: &Path, context: u32, log: &Path) -> std::io::
         port,
         log: log.to_path_buf(),
     })
+}
+
+/// llama-server is a console program. Without this, Windows opens a window for it.
+pub fn hide_window(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
+/// True if the log says that at least part of the model runs on the graphics card.
+pub fn on_gpu(log: &Path) -> bool {
+    layers_on_gpu(&fs::read_to_string(log).unwrap_or_default()) > 0
+}
+
+/// Reads "load_tensors: offloaded 29/37 layers to GPU".
+fn layers_on_gpu(log: &str) -> u32 {
+    log.lines()
+        .filter_map(|l| {
+            l.split_once("offloaded ")?
+                .1
+                .split_once('/')?
+                .0
+                .parse()
+                .ok()
+        })
+        .next_back()
+        .unwrap_or(0)
 }
 
 /// The last few lines of the server log, to explain a failed start.
@@ -228,5 +268,24 @@ mod job {
             // SAFETY: the handle is ours and is closed once.
             unsafe { CloseHandle(self.0) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_what_runs_the_model() {
+        let log = "0.01 I load_tensors: offloading output layer to GPU\n0.02 I load_tensors: offloaded 29/37 layers to GPU\n";
+        assert_eq!(layers_on_gpu(log), 29);
+        assert_eq!(
+            layers_on_gpu("load_tensors: offloaded 0/37 layers to GPU"),
+            0
+        );
+        assert_eq!(
+            layers_on_gpu("load_tensors: CPU_Mapped model buffer size"),
+            0
+        );
     }
 }

@@ -15,6 +15,12 @@ pub struct Settings {
     pub model_path: Option<PathBuf>,
     /// How long to keep the records Undo needs. Zero keeps them forever.
     pub history_days: u32,
+    /// Off if the user wants the model to run on the processor only.
+    pub use_gpu: bool,
+    /// The folder that was open last, to start there again.
+    pub last_folder: Option<PathBuf>,
+    /// What the user chose the last time a new name was taken.
+    pub skip_clashes: bool,
 }
 
 impl Default for Settings {
@@ -23,6 +29,9 @@ impl Default for Settings {
             folders: Vec::new(),
             model_path: None,
             history_days: 90,
+            use_gpu: true,
+            last_folder: None,
+            skip_clashes: false,
         }
     }
 }
@@ -35,15 +44,19 @@ impl Settings {
             .unwrap_or_default()
     }
 
-    /// Write to a temporary file first, so a crash never leaves half a file.
     pub fn save(&self, file: &Path) -> io::Result<()> {
-        if let Some(dir) = file.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let tmp = file.with_extension("json.tmp");
-        fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
-        fs::rename(tmp, file)
+        write_json(self, file)
     }
+}
+
+/// Write to a temporary file first, so a crash never leaves half a file.
+pub fn write_json(value: &impl Serialize, file: &Path) -> io::Result<()> {
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let tmp = file.with_extension("json.tmp");
+    fs::write(&tmp, serde_json::to_vec_pretty(value)?)?;
+    fs::rename(tmp, file)
 }
 
 /// Early versions kept everything in the roaming profile on Windows. Move it, so

@@ -131,7 +131,7 @@ Prebuilt installers will be published on the [Releases](https://github.com/umair
 | macOS 12+ (Apple Silicon & Intel) | `.dmg` | Metal |
 | Linux | `.AppImage` / `.deb` | Vulkan or CPU |
 
-On first launch TidyAI uses a model already on your computer if it finds one. Otherwise it downloads its default model (**Qwen3 4B, Q4_K_M**, about 2.5 GB) once, or Qwen3 1.7B on computers with less than 8 GB of memory. After that it works fully offline.
+On first launch TidyAI uses a model already on your computer if it finds one. Otherwise it checks your memory, processor, graphics card and free space, and recommends one of three models: Qwen3.5 2B (1.3 GB), **Qwen3 4B** (2.5 GB) or Qwen3 8B (5 GB). You can keep several and switch in Settings. After that it works fully offline.
 
 ## Build from source
 

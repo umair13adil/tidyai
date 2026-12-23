@@ -18,7 +18,7 @@ const PAGE = 100;
 export function Preview({ plan, onCancel, onApplied }: Props) {
   const [open, setOpen] = useState<Set<string>>(() => new Set(plan.groups.slice(0, 1).map((g) => g.folder)));
   const [unticked, setUnticked] = useState<Set<number>>(new Set());
-  const [skipClashes, setSkipClashes] = useState(false);
+  const [skipClashes, setSkipClashes] = useState(plan.skipClashes);
   const [applying, setApplying] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -72,7 +72,7 @@ export function Preview({ plan, onCancel, onApplied }: Props) {
     setError(null);
     try {
       const excluded = plan.groups.flatMap((g) => g.items.filter((i) => !included(i)).map((i) => i.step!));
-      onApplied(await tidy.applyPlan(plan.id, excluded));
+      onApplied(await tidy.applyPlan(plan.id, excluded, clashes.length > 0 ? skipClashes : null));
     } catch (err) {
       setError(errorText(err));
       setApplying(false);

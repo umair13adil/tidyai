@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { downloadPercent, formatTimeLeft, useModelStatus } from "../lib/service";
+import { useEffect, useState, type FormEvent } from "react";
+import { downloadPercent, formatTimeLeft, tidy, useModelStatus } from "../lib/service";
 import type { Suggestion, SuggestionId } from "../lib/types";
 import { Icon, type IconName } from "./Icon";
 
@@ -49,6 +49,7 @@ export function SuggestionCard({ suggestion, onPick, disabled }: { suggestion: S
       </span>
       <span className="stack" style={{ gap: 2, minWidth: 0 }}>
         <span className="title">{suggestion.title}</span>
+        {suggestion.habit && <span className="pill habit">You do this often</span>}
         <span className="small">{suggestion.detail}</span>
       </span>
     </button>
@@ -59,29 +60,46 @@ export function SuggestionCard({ suggestion, onPick, disabled }: { suggestion: S
  * The "Ask TidyAI" box. Typed requests need the AI model, so until it is ready the
  * box explains why and points back at the suggestions, which work without it.
  */
-export function RequestBox({ folderName, onSubmit }: { folderName: string; onSubmit: (text: string) => Promise<void> }) {
+interface RequestBoxProps {
+  folder: string;
+  folderName: string;
+  onSubmit: (text: string) => Promise<void>;
+}
+
+export function RequestBox({ folder, folderName, onSubmit }: RequestBoxProps) {
   const status = useModelStatus();
-  const ready = status.state === "ready";
+  // An unloaded model starts on its own when a request comes in.
+  const ready = status.state === "ready" || status.state === "asleep" || status.state === "warming_up";
+  const [recent, setRecent] = useState<string[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  let note = "The AI model is ready. Describe what you want, and TidyAI will show a preview first.";
+  useEffect(() => {
+    tidy.recentRequests(folder).then(setRecent).catch(() => {});
+  }, [folder]);
+
+  let note = "Describe what you want, and TidyAI will show a preview first.";
   if (status.state === "downloading") {
     note = `The AI model is still downloading (${downloadPercent(status)}%). You can use the suggestions above right now.`;
   } else if (status.state === "warming_up") {
-    note = "The AI model is getting ready. This takes about 15 seconds.";
+    note = "The AI model is getting ready. You can type your request now.";
   } else if (!ready) {
     note = "Typed requests need the AI model. The suggestions above work without it.";
   }
 
-  async function submit(e: FormEvent) {
+  function submit(e: FormEvent) {
     e.preventDefault();
-    if (!ready || !text.trim() || busy) return;
+    void send(text.trim());
+  }
+
+  async function send(request: string) {
+    if (!ready || !request || busy) return;
+    setText(request);
     setBusy(true);
     setError(null);
     try {
-      await onSubmit(text.trim());
+      await onSubmit(request);
       setText("");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -105,6 +123,7 @@ export function RequestBox({ folderName, onSubmit }: { folderName: string; onSub
           disabled={!ready || busy}
           aria-describedby="request-note"
           autoComplete="off"
+          onFocus={() => status.state === "asleep" && void tidy.wakeModel()}
         />
         <button type="submit" className="send-btn" aria-label="Send" disabled={!ready || busy || !text.trim()}>
           <Icon name="send" />
@@ -116,8 +135,18 @@ export function RequestBox({ folderName, onSubmit }: { folderName: string; onSub
         </p>
       ) : (
         <p id="request-note" className="small" aria-live="polite">
-          {busy ? "Working out a plan…" : note}
+          {busy ? (status.state === "ready" ? "Working out a plan…" : "Starting the AI model. The first request takes longer.") : note}
         </p>
+      )}
+      {ready && recent.length > 0 && (
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <span className="small">Ask again:</span>
+          {recent.map((r) => (
+            <button key={r} type="button" className="chip" disabled={busy} onClick={() => void send(r)}>
+              {r}
+            </button>
+          ))}
+        </div>
       )}
     </form>
   );
