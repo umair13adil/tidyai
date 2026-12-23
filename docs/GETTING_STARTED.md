@@ -23,10 +23,13 @@ On first launch TidyAI looks for a GGUF model that is already on your computer, 
 
 - the llama.cpp cache (`LLAMA_CACHE`, `~/Library/Caches/llama.cpp` on macOS, `%LOCALAPPDATA%\llama.cpp` on Windows, `~/.cache/llama.cpp`)
 - the Hugging Face cache (`HF_HUB_CACHE`, `HF_HOME/hub` or `~/.cache/huggingface/hub`), which is where newer `llama-server -hf` builds save models
-- LM Studio (`~/.lmstudio/models`, `~/.cache/lm-studio/models`)
+- LM Studio (`~/.lmstudio/models`, `~/.cache/lm-studio/models`, or the folder set in LM Studio)
 - Ollama (`OLLAMA_MODELS` or `~/.ollama/models`)
+- Jan, GPT4All and any other app with a `models` folder in its app data
 
-If it finds one, you can use it or download the recommended model instead. You can also pick any `.gguf` file, and change the model later in Settings.
+If none of these has a model, it searches your user folder and the built-in drives (Windows) for up to 20 seconds. Not on macOS, where that would open permission questions.
+
+The best model it finds is selected. You can pick another one or download the recommended model instead. You can also pick any `.gguf` file, and change the model later in Settings.
 
 ## 3. Run the checks
 

@@ -36,11 +36,13 @@ export const tidy = {
   getModel: () => invoke<ModelInfo>("get_model"),
   modelStatus: () => invoke<ModelStatus>("model_status"),
 
-  /** Looks for GGUF files from llama.cpp, Hugging Face, LM Studio and Ollama. */
-  detectModels: () => invoke<FoundModel[]>("detect_models"),
+  /** Model files on this computer, best first. Looks in the folders of other AI apps, and with `everywhere` on the drives too. */
+  detectModels: (everywhere = false) => invoke<FoundModel[]>("detect_models", { everywhere }),
+  /** Starts using a model that is already here, if none is in use. */
+  autoSelectModel: () => invoke<void>("auto_select_model"),
   useModel: (path: string) => invoke<void>("use_model", { path }),
   /** Downloads a model from the library, or the recommended one. */
-  startModelDownload: (id?: string) => invoke<void>("start_model_download", { id: id ?? null }),
+  startModelDownload: (id?: string, switchWhenDone = false) => invoke<void>("start_model_download", { id: id ?? null, switch: switchWhenDone }),
   pauseModelDownload: (paused: boolean) => invoke<void>("pause_model_download", { paused }),
   modelLibrary: () => invoke<ModelLibrary>("model_library"),
   removeModel: (id: string) => invoke<void>("remove_model", { id }),

@@ -25,6 +25,18 @@ export function Settings({ onFoldersChanged }: { onFoldersChanged: () => void })
     tidy.getModel().then(setModel).catch(() => {});
   }, [status.state]);
 
+  // Show models from other apps right away, so they are easy to switch to.
+  useEffect(() => {
+    tidy
+      .detectModels()
+      .then((list) => {
+        if (!list.some((m) => m.source !== "TidyAI")) return;
+        setFound(list);
+        setPicking(true);
+      })
+      .catch(() => {});
+  }, []);
+
   async function act(action: () => Promise<void>) {
     setError(null);
     try {
@@ -51,7 +63,7 @@ export function Settings({ onFoldersChanged }: { onFoldersChanged: () => void })
     act(async () => {
       setPicking(true);
       setFound(null);
-      const list = await tidy.detectModels();
+      const list = await tidy.detectModels(true);
       setFound(list);
       setSelected(list.find((m) => m.path !== model?.path)?.path ?? list[0]?.path ?? null);
     });
@@ -174,11 +186,11 @@ export function Settings({ onFoldersChanged }: { onFoldersChanged: () => void })
             <ModelLibrary />
             {picking && (
               <div className="stack" style={{ gap: 10 }}>
-                {found === null && <p className="small">Looking for models on this computer…</p>}
+                {found === null && <p className="small">Looking for models on this computer. This can take 20 seconds…</p>}
                 {found?.length === 0 && (
-                  <p className="small">No other models found in the llama.cpp, Hugging Face, LM Studio or Ollama folders.</p>
+                  <p className="small">No models found on this computer. If you have a .gguf file, import it.</p>
                 )}
-                {found && found.length > 0 && <ModelPicker models={found} selected={selected} onSelect={setSelected} inUse={model?.path} />}
+                {found && found.length > 0 && <ModelPicker models={found} selected={selected ?? model?.path ?? null} onSelect={setSelected} inUse={model?.path} />}
                 <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                   {found && found.length > 0 && (
                     <button
@@ -199,7 +211,7 @@ export function Settings({ onFoldersChanged }: { onFoldersChanged: () => void })
             {!picking && (
               <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                 <button type="button" className="btn btn-sm" onClick={openPicker}>
-                  Find models from other apps
+                  Find models on this computer
                 </button>
                 <button type="button" className="btn btn-sm" onClick={importFile}>
                   Import a .gguf file

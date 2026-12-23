@@ -78,6 +78,8 @@ export interface FoundModel {
   source: string;
   /** True for the model TidyAI would download for this computer anyway. */
   recommended: boolean;
+  /** Larger than TidyAI would pick for this computer. */
+  heavy: boolean;
 }
 
 export type ModelStatus =

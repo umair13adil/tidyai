@@ -1,9 +1,10 @@
 //! Model catalog and detection of GGUF files that are already on this computer.
 //!
-//! Detection only looks in the folders that common local-AI tools use for their
-//! own downloads (llama.cpp, Hugging Face, LM Studio, Ollama) plus TidyAI's own
-//! models folder. It reads file names, sizes and the 4-byte GGUF header, never
-//! anything else, and it never touches the user's documents.
+//! Detection looks in the folders that common local-AI tools use for their own
+//! downloads (llama.cpp, Hugging Face, LM Studio, Ollama, Jan, GPT4All) plus
+//! TidyAI's own models folder. If there is nothing there, `disk_search` looks for
+//! model files elsewhere. It reads names, sizes and the start of GGUF files, never
+//! anything else.
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -93,12 +94,29 @@ pub struct FoundModel {
     pub source: String,
     /// True for the model TidyAI would download for this machine anyway.
     pub recommended: bool,
+    /// Larger than TidyAI would pick for this machine, so it may be slow.
+    pub heavy: bool,
+}
+
+impl FoundModel {
+    /// The same model again, such as in a backup. The one found first is kept.
+    fn is_copy_of(&self, other: &FoundModel) -> bool {
+        self.name == other.name && self.quant == other.quant && self.size_bytes == other.size_bytes
+    }
+}
+
+/// What suits this machine: the model to download, and how large a file can be.
+#[derive(Debug, Clone, Copy)]
+pub struct Fit {
+    pub rec: CatalogModel,
+    pub max_bytes: u64,
 }
 
 /// Where to look. Each entry is (label, folder, how deep to search).
 pub fn search_locations(
     home: &Path,
     cache_dir: Option<&Path>,
+    data_dirs: &[PathBuf],
     app_models: &Path,
 ) -> Vec<(String, PathBuf, usize)> {
     let mut out = vec![("TidyAI".to_string(), app_models.to_path_buf(), 1)];
@@ -122,83 +140,201 @@ pub fn search_locations(
         .unwrap_or_else(|| home.join(".cache").join("huggingface").join("hub"));
     out.push(("Hugging Face cache".into(), hf, 5));
 
-    out.push(("LM Studio".into(), home.join(".lmstudio").join("models"), 4));
+    for dir in lm_studio_dirs(home) {
+        out.push(("LM Studio".into(), dir, 4));
+    }
     out.push((
         "LM Studio".into(),
         home.join(".cache").join("lm-studio").join("models"),
         4,
     ));
+    for data in data_dirs {
+        out.push(("Jan".into(), data.join("Jan/data/llamacpp/models"), 4));
+        out.push(("Jan".into(), data.join("Jan/data/models"), 4));
+        out.push(("GPT4All".into(), data.join("nomic.ai/GPT4All"), 1));
+        // Many apps keep their models in a "models" folder with their other data.
+        for app in fs::read_dir(data).into_iter().flatten().flatten() {
+            let name = app.file_name().to_string_lossy().to_string();
+            out.push((name, app.path().join("models"), 3));
+        }
+    }
+    out
+}
+
+/// LM Studio's usual folder, and the one the user moved its models to.
+fn lm_studio_dirs(home: &Path) -> Vec<PathBuf> {
+    let base = fs::read_to_string(home.join(".lmstudio-home-pointer"))
+        .map(|s| PathBuf::from(s.trim()))
+        .unwrap_or_else(|_| home.join(".lmstudio"));
+    let moved = fs::read(base.join("settings.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|v| v.get("downloadsFolder")?.as_str().map(PathBuf::from));
+    let mut out = vec![base.join("models")];
+    out.extend(moved.filter(|m| *m != out[0]));
     out
 }
 
 /// Find GGUF model files in `locations`, plus models pulled with Ollama.
 pub fn detect(
     locations: &[(String, PathBuf, usize)],
-    ollama_dir: &Path,
-    rec: &CatalogModel,
+    ollama_dirs: &[PathBuf],
+    fit: &Fit,
 ) -> Vec<FoundModel> {
-    let mut seen = HashSet::new();
-    let mut found = Vec::new();
-
+    let mut finder = Finder::new(fit);
     for (label, dir, depth) in locations {
         let mut files = Vec::new();
         walk_gguf(dir, *depth, &mut files);
         for path in files {
-            let name = path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string();
-            push_found(&mut found, &mut seen, path, &name, label, rec);
+            finder.add_file(path, label);
         }
     }
-
-    for (tag, blob) in ollama_models(ollama_dir) {
-        push_found(&mut found, &mut seen, blob, &tag, "Ollama", rec);
+    for dir in ollama_dirs {
+        finder.add_ollama(dir);
     }
+    finder.finish()
+}
 
-    // Recommended first, then larger (usually better) models.
-    found.sort_by(|a, b| {
-        b.recommended
-            .cmp(&a.recommended)
-            .then(b.size_bytes.cmp(&a.size_bytes))
-    });
+/// Turns what a search of the drives came across into models to offer.
+pub fn from_hits(hits: crate::disk_search::Hits, fit: &Fit) -> Vec<FoundModel> {
+    let mut finder = Finder::new(fit);
+    for path in hits.gguf {
+        let folder = path.parent().and_then(|p| p.file_name());
+        let label = folder.map_or("this computer".into(), |f| {
+            format!("the folder {}", f.to_string_lossy())
+        });
+        finder.add_file(path, &label);
+    }
+    for dir in hits.ollama {
+        finder.add_ollama(&dir);
+    }
+    finder.finish()
+}
+
+/// Adds models that are not in the list yet, and keeps the best first.
+pub fn merge(mut found: Vec<FoundModel>, more: Vec<FoundModel>) -> Vec<FoundModel> {
+    let real = |m: &FoundModel| m.path.canonicalize().unwrap_or_else(|_| m.path.clone());
+    let known: HashSet<PathBuf> = found.iter().map(real).collect();
+    for m in more {
+        if !known.contains(&real(&m)) && !found.iter().any(|f| f.is_copy_of(&m)) {
+            found.push(m);
+        }
+    }
+    best_first(&mut found);
     found
 }
 
-fn push_found(
-    found: &mut Vec<FoundModel>,
-    seen: &mut HashSet<PathBuf>,
-    path: PathBuf,
-    label_name: &str,
-    source: &str,
-    rec: &CatalogModel,
-) {
-    let real = path.canonicalize().unwrap_or_else(|_| path.clone());
-    if !seen.insert(real) || !is_gguf(&path) {
-        return;
-    }
-    let lower = label_name.to_lowercase();
-    // Vision projectors and embedding models can't plan anything.
-    if lower.contains("mmproj") || lower.contains("embed") || lower.contains("rerank") {
-        return;
-    }
-    let Ok(meta) = fs::metadata(&path) else {
-        return;
-    };
-    let (name, quant) = describe(label_name);
-    let recommended = name.eq_ignore_ascii_case(rec.name)
-        && quant
-            .as_deref()
-            .is_some_and(|q| q.eq_ignore_ascii_case(rec.quant));
-    found.push(FoundModel {
-        path,
-        name,
-        quant,
-        size_bytes: meta.len(),
-        source: source.to_string(),
-        recommended,
+/// The recommended model, then the largest that suits this machine, then the ones
+/// that may be slow, smallest first.
+fn best_first(found: &mut [FoundModel]) {
+    found.sort_by_key(|m| {
+        let size = m.size_bytes as i64;
+        (!m.recommended, m.heavy, if m.heavy { size } else { -size })
     });
+}
+
+struct Finder<'a> {
+    fit: &'a Fit,
+    seen: HashSet<PathBuf>,
+    found: Vec<FoundModel>,
+}
+
+impl<'a> Finder<'a> {
+    fn new(fit: &'a Fit) -> Self {
+        Self {
+            fit,
+            seen: HashSet::new(),
+            found: Vec::new(),
+        }
+    }
+
+    fn add_file(&mut self, path: PathBuf, source: &str) {
+        let part =
+            |p: Option<&std::ffi::OsStr>| p.unwrap_or_default().to_string_lossy().to_string();
+        let mut name = part(path.file_name());
+        // Jan calls every file "model.gguf", in a folder with the model's name.
+        if name.eq_ignore_ascii_case("model.gguf") {
+            name = part(path.parent().and_then(|p| p.file_name()));
+        }
+        self.add(path, &name, source);
+    }
+
+    fn add_ollama(&mut self, dir: &Path) {
+        for (tag, blob) in ollama_models(dir) {
+            self.add(blob, &tag, "Ollama");
+        }
+    }
+
+    fn add(&mut self, path: PathBuf, label_name: &str, source: &str) {
+        let real = path.canonicalize().unwrap_or_else(|_| path.clone());
+        if !self.seen.insert(real) || !is_gguf(&path) || !can_chat(&path, label_name) {
+            return;
+        }
+        let Ok(meta) = fs::metadata(&path) else {
+            return;
+        };
+        let (name, quant) = describe(label_name);
+        let rec = &self.fit.rec;
+        let recommended = name.eq_ignore_ascii_case(rec.name)
+            && quant
+                .as_deref()
+                .is_some_and(|q| q.eq_ignore_ascii_case(rec.quant));
+        let model = FoundModel {
+            path,
+            name,
+            quant,
+            size_bytes: meta.len(),
+            source: source.to_string(),
+            recommended,
+            heavy: !recommended && meta.len() > self.fit.max_bytes,
+        };
+        if !self.found.iter().any(|f| f.is_copy_of(&model)) {
+            self.found.push(model);
+        }
+    }
+
+    fn finish(mut self) -> Vec<FoundModel> {
+        best_first(&mut self.found);
+        self.found
+    }
+}
+
+/// False for files that hold something other than a model that answers questions.
+fn can_chat(path: &Path, name: &str) -> bool {
+    const OTHER_NAMES: &[&str] = &["mmproj", "embed", "rerank", "whisper", "minilm"];
+    const OTHER_KINDS: &[&str] = &[
+        "clip", "bert", "whisper", "t5", "flux", "sd1", "sd3", "sdxl", "wan",
+    ];
+    let lower = name.to_lowercase();
+    // A large model can be split. The engine opens all parts from the first one.
+    let later_part = lower.rsplit_once("-of-").is_some_and(|(start, _)| {
+        !start.ends_with("-00001")
+            && start.len() > 6
+            && start[start.len() - 5..].bytes().all(|b| b.is_ascii_digit())
+    });
+    !later_part
+        && !OTHER_NAMES.iter().any(|w| lower.contains(w))
+        && !architecture(path).is_some_and(|a| OTHER_KINDS.iter().any(|k| a.contains(k)))
+}
+
+/// The kind of model, such as "qwen3". GGUF files normally store it first.
+fn architecture(path: &Path) -> Option<String> {
+    let mut start = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take(256)
+        .read_to_end(&mut start)
+        .ok()?;
+    // Magic, version, number of tensors and number of entries come first.
+    let mut rest = start.get(24..)?;
+    let mut text = || {
+        let len = u64::from_le_bytes(rest.get(..8)?.try_into().ok()?) as usize;
+        let value = rest.get(8..8usize.checked_add(len)?)?;
+        // Skip the type of the value that follows the key.
+        rest = rest.get(8 + len + 4..).unwrap_or_default();
+        Some(String::from_utf8_lossy(value).to_string())
+    };
+    (text()? == "general.architecture").then(&mut text)?
 }
 
 fn walk_gguf(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
@@ -329,6 +465,103 @@ const QUANTS: &[&str] = &[
 mod tests {
     use super::*;
 
+    const FIT: Fit = Fit {
+        rec: STANDARD,
+        max_bytes: 4_000,
+    };
+
+    /// The start of a GGUF file for a kind of model, filled up to a size.
+    fn gguf(kind: &str, size: usize) -> Vec<u8> {
+        let mut b = b"GGUF".to_vec();
+        b.extend(3u32.to_le_bytes());
+        b.extend([0; 16]);
+        b.extend(20u64.to_le_bytes());
+        b.extend(b"general.architecture");
+        b.extend(8u32.to_le_bytes());
+        b.extend((kind.len() as u64).to_le_bytes());
+        b.extend(kind.as_bytes());
+        b.resize(size.max(b.len()), 0);
+        b
+    }
+
+    #[test]
+    fn puts_the_best_fit_first_and_skips_other_kinds() {
+        let root = std::env::temp_dir().join(format!("tidy-rank-{}", std::process::id()));
+        fs::create_dir_all(root.join("Gemma-3-1B")).unwrap();
+        for (file, kind, size) in [
+            ("Huge-70B-Q4_K_M.gguf", "llama", 9_000),
+            ("Big-14B-Q4_K_M.gguf", "llama", 6_000),
+            ("Good-4B-Q4_K_M.gguf", "llama", 3_000),
+            ("Tiny-1B-Q4_K_M.gguf", "llama", 1_000),
+            ("Picture-Q4_K_M.gguf", "flux", 3_500),
+            ("Search-Q8_0.gguf", "nomic-bert", 3_500),
+            ("Split-Q4_K_M-00001-of-00002.gguf", "llama", 2_000),
+            ("Split-Q4_K_M-00002-of-00002.gguf", "llama", 2_000),
+            ("Gemma-3-1B/model.gguf", "gemma3", 900),
+        ] {
+            fs::write(root.join(file), gguf(kind, size)).unwrap();
+        }
+        let found = detect(&[("Test".into(), root.clone(), 2)], &[], &FIT);
+        fs::remove_dir_all(&root).unwrap();
+        let names: Vec<_> = found.iter().map(|m| (m.name.as_str(), m.heavy)).collect();
+        assert_eq!(
+            names,
+            [
+                ("Good 4B", false),
+                ("Split", false),
+                ("Tiny 1B", false),
+                ("Gemma 3 1B", false),
+                ("Big 14B", true),
+                ("Huge 70B", true),
+            ]
+        );
+    }
+
+    #[test]
+    fn finds_models_of_other_apps_and_skips_backups_and_unfinished_downloads() {
+        let root = std::env::temp_dir().join(format!("tidy-apps-{}", std::process::id()));
+        let app = root.join("Roaming/Booth/models");
+        let backup = root.join("backup/models");
+        fs::create_dir_all(&app).unwrap();
+        fs::create_dir_all(&backup).unwrap();
+        let file = "Qwen3-1.7B-Q4_K_M.gguf";
+        fs::write(app.join(file), gguf("qwen3", 1_100)).unwrap();
+        fs::write(app.join("Qwen3-8B-Q4_K_M.gguf.part"), gguf("qwen3", 900)).unwrap();
+        fs::write(backup.join(file), gguf("qwen3", 1_100)).unwrap();
+
+        let locations = search_locations(&root, None, &[root.join("Roaming")], &root.join("tidy"));
+        let found = detect(&locations, &[], &FIT);
+        let hits = crate::disk_search::Hits {
+            gguf: vec![backup.join(file), app.join(file)],
+            ollama: vec![],
+        };
+        let merged = merge(found.clone(), from_hits(hits, &FIT));
+        fs::remove_dir_all(&root).unwrap();
+
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(
+            (found[0].name.as_str(), found[0].source.as_str()),
+            ("Qwen3 1.7B", "Booth")
+        );
+        assert_eq!(found[0].path, app.join(file));
+        assert_eq!(merged, found);
+    }
+
+    #[test]
+    fn follows_lm_studio_to_a_moved_folder() {
+        let home = std::env::temp_dir().join(format!("tidy-lms-{}", std::process::id()));
+        fs::create_dir_all(home.join(".lmstudio")).unwrap();
+        let moved = home.join("other drive");
+        fs::write(
+            home.join(".lmstudio/settings.json"),
+            serde_json::json!({ "downloadsFolder": moved }).to_string(),
+        )
+        .unwrap();
+        let dirs = lm_studio_dirs(&home);
+        fs::remove_dir_all(&home).unwrap();
+        assert_eq!(dirs, [home.join(".lmstudio/models"), moved]);
+    }
+
     #[test]
     fn catalog_is_complete() {
         for m in CATALOG {
@@ -378,7 +611,7 @@ mod tests {
         fs::write(ollama.join("blobs").join("sha256-abc"), b"GGUF1234").unwrap();
 
         let locations = vec![("llama.cpp cache".to_string(), cache.clone(), 2)];
-        let found = detect(&locations, &ollama, &STANDARD);
+        let found = detect(&locations, &[ollama], &FIT);
         fs::remove_dir_all(&root).unwrap();
 
         assert_eq!(found.len(), 2, "{found:?}");
@@ -403,7 +636,7 @@ mod tests {
             .unwrap();
 
         let locations = vec![("Hugging Face cache".to_string(), root.join("hub"), 5)];
-        let found = detect(&locations, &root.join("no-ollama"), &STANDARD);
+        let found = detect(&locations, &[root.join("no-ollama")], &FIT);
         fs::remove_dir_all(&root).unwrap();
 
         assert_eq!(found.len(), 1, "{found:?}");

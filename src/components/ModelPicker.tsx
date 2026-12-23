@@ -1,5 +1,6 @@
 import { describeModel } from "../lib/service";
 import type { FoundModel } from "../lib/types";
+import type { ReactNode } from "react";
 
 interface Props {
   models: FoundModel[];
@@ -7,10 +8,12 @@ interface Props {
   onSelect: (path: string) => void;
   /** The model file TidyAI is using now, marked "In use". */
   inUse?: string | null;
+  /** More options for the same list. */
+  children?: ReactNode;
 }
 
 /** Model files already on this computer, as a radio list. */
-export function ModelPicker({ models, selected, onSelect, inUse }: Props) {
+export function ModelPicker({ models, selected, onSelect, inUse, children }: Props) {
   return (
     <div className="model-list" role="radiogroup" aria-label="Models found on this computer">
       {models.map((m) => (
@@ -25,13 +28,17 @@ export function ModelPicker({ models, selected, onSelect, inUse }: Props) {
                 m.recommended && <span className="pill neutral">Good fit</span>
               )}
             </span>
-            <span className="small">From {m.source}</span>
+            <span className="small">
+              From {m.source}
+              {m.heavy && ". Large for this computer, so it may be slow."}
+            </span>
             <span className="small path" title={m.path}>
               {m.path}
             </span>
           </span>
         </label>
       ))}
+      {children}
     </div>
   );
 }

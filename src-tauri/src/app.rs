@@ -24,6 +24,7 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
+#[derive(Clone)]
 pub struct Paths {
     pub settings: PathBuf,
     pub memory: PathBuf,
@@ -32,6 +33,8 @@ pub struct Paths {
     pub logs: PathBuf,
     pub home: PathBuf,
     pub cache: Option<PathBuf>,
+    /// Where other apps keep their data.
+    pub other_apps: Vec<PathBuf>,
     /// Files that ship with the app, including the AI engine.
     pub resources: Option<PathBuf>,
 }
