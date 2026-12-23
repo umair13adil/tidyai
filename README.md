@@ -95,6 +95,10 @@ Images works on a folder of pictures. A small vision model on your computer can 
 
 <p align="center"><img src="docs/screenshots/images.png" alt="Images: a folder of photos with buttons to rename, sort, describe and copy text" width="820"></p>
 
+**Memories** appears in Images when a folder has photos of people. It looks for moments worth sharing, such as a trip, a special day or this week in past years. You can turn a moment, or up to 20 photos you select, into a collage, a framed photo or an animated video. There are four styles (classic, instant photos, film strip, scrapbook), shapes for WhatsApp Status, posts and wide screens, vintage colors, and room for a title and your own music. On Windows and macOS videos are MP4 files under 16 MB. Everything is made on your computer, only when you ask.
+
+<p align="center"><img src="docs/screenshots/memories.png" alt="Memories: a preview of an animated collage next to choices for style, shape, colors and title" width="820"></p>
+
 ### 9. Videos
 
 Videos works out what is in a folder: phone and camera clips, videos from chats, screen recordings, meetings, TV shows, films or lessons. It reads names and the details inside each file, so this is quick and needs no AI model. It then suggests what fits, such as sorting phone clips by month or episodes by show and season.

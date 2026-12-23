@@ -107,7 +107,7 @@ async fn listing(app: &AppHandle, folder: &str, subfolders: bool) -> CmdResult<L
     let app = app.clone();
     background(move || {
         let mut out = list::list(&dir, subfolders)?;
-        if !with_seen(&app, |s| s.is_empty()) {
+        if !with_seen(&app, |s| s.len().0 == 0) {
             for v in &mut out.videos {
                 if let Ok(key) = vision::fingerprint(&v.file.path) {
                     v.look = with_seen(&app, |s| s.get(&key).cloned());
@@ -255,7 +255,7 @@ pub async fn videos_find(
 /// How many videos TidyAI remembers what the model said about.
 #[tauri::command]
 pub fn videos_seen(app: AppHandle) -> usize {
-    with_seen(&app, |s| s.len())
+    with_seen(&app, |s| s.len().0)
 }
 
 #[tauri::command]

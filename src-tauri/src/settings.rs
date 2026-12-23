@@ -26,6 +26,8 @@ pub struct Settings {
     /// Which files come first in a folder. None until the user chooses.
     pub file_order: Option<crate::files::Order>,
     pub file_view: crate::files::View,
+    /// Check picture folders for photos of people, to offer Memories.
+    pub offer_memories: bool,
 }
 
 impl Default for Settings {
@@ -40,6 +42,7 @@ impl Default for Settings {
             naming: None,
             file_order: None,
             file_view: crate::files::View::default(),
+            offer_memories: true,
         }
     }
 }

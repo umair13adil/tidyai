@@ -3,6 +3,8 @@
 //! of TidyAI, and pictures never leave this computer.
 
 pub mod edit;
+pub mod faces;
+pub mod moments;
 pub mod plan;
 pub mod vision;
 pub mod worker;
@@ -15,6 +17,8 @@ use crate::{
     skills::{count_of, thousands},
 };
 use edit::{BLURRY, Details, Edit, Measure};
+use faces::Portrait;
+use moments::{Candidate, Moment, Photo};
 use plan::{Draft, Listing, PictureFile, PicturePlan, Taken};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -63,6 +67,8 @@ pub struct Scope {
 pub struct PictureState {
     /// Read from the disk when it is first needed.
     seen: Mutex<Option<Seen>>,
+    /// Counts the checks for faces, so that one for another folder ends the last.
+    checks: AtomicUsize,
 }
 
 fn seen_file(state: &AppState) -> PathBuf {
@@ -135,7 +141,7 @@ pub async fn pictures_thumb(
     max: u32,
 ) -> CmdResult<String> {
     let path = allowed_picture(&state, path)?;
-    background(move || worker::thumb(path, max.clamp(64, 1600)))
+    background(move || worker::thumb(path, max.clamp(64, 2400)))
         .await?
         .map_err(err)
 }
@@ -205,10 +211,21 @@ pub async fn pictures_ask_one(
     .await
 }
 
-/// How many pictures TidyAI remembers what the model said about.
+/// How much TidyAI remembers about pictures.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Remembered {
+    described: usize,
+    checked_for_faces: usize,
+}
+
 #[tauri::command]
-pub fn pictures_seen(app: AppHandle) -> usize {
-    with_seen(&app, |s| s.len())
+pub fn pictures_seen(app: AppHandle) -> Remembered {
+    let (described, checked_for_faces) = with_seen(&app, |s| s.len());
+    Remembered {
+        described,
+        checked_for_faces,
+    }
 }
 
 #[tauri::command]
@@ -485,6 +502,133 @@ pub async fn pictures_understand(
     })
     .await
 }
+
+// ---------------------------------------------------------------- memories ---
+
+/// Photos to look at before deciding that a folder has none with people.
+const CHECK_FOR_PEOPLE: usize = 120;
+
+/// Where the faces are in a photo, from an earlier check if there was one.
+fn portrait_of(app: &AppHandle, path: &Path) -> std::io::Result<Portrait> {
+    let key = vision::fingerprint(path)?;
+    if let Some(p) = with_seen(app, |s| s.portrait(&key).cloned()) {
+        return Ok(p);
+    }
+    let portrait = worker::portrait(path.to_path_buf())?;
+    with_seen(app, |s| s.add_portrait(key, portrait.clone()));
+    Ok(portrait)
+}
+
+/// Whether Memories is offered. With `on`, changes it.
+#[tauri::command]
+pub fn moments_offered(state: State<'_, AppState>, on: Option<bool>) -> CmdResult<bool> {
+    let mut s = state.settings.lock().unwrap();
+    if let Some(on) = on {
+        s.offer_memories = on;
+        state.save_settings(&s).map_err(err)?;
+    }
+    Ok(s.offer_memories)
+}
+
+/// Whether the folder has photos of people. Looks at a part of a large folder, one
+/// photo at a time, and stops as soon as it knows.
+#[tauri::command]
+pub async fn moments_people(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    folder: String,
+    subfolders: bool,
+) -> CmdResult<bool> {
+    let checks = &app.state::<PictureState>().checks;
+    let mine = checks.fetch_add(1, Ordering::SeqCst) + 1;
+    if !state.settings.lock().unwrap().offer_memories {
+        return Ok(false);
+    }
+    let mut photos = listing(&state, &folder, subfolders).await?.pictures;
+    photos.retain(|p| moments::may_be_photo(&p.name));
+    let step = photos.len().div_ceil(CHECK_FOR_PEOPLE).max(1);
+    let app = app.clone();
+    background(move || {
+        let mut people = 0;
+        // Spread over the folder, because one part of it can be all landscapes.
+        for p in photos.iter().step_by(step) {
+            if app.state::<PictureState>().checks.load(Ordering::SeqCst) != mine {
+                return false;
+            }
+            people += usize::from(portrait_of(&app, &p.path).is_ok_and(|p| !p.faces.is_empty()));
+            if people >= 2 {
+                break;
+            }
+        }
+        save_seen(&app);
+        people >= 2
+    })
+    .await
+}
+
+#[derive(Serialize)]
+pub struct Moments {
+    moments: Vec<Moment>,
+    /// How many photos were looked at.
+    looked: usize,
+    failed: usize,
+    stopped: bool,
+}
+
+/// Suggests photos worth looking back at. Changes nothing.
+#[tauri::command]
+pub async fn moments_find(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    scope: Scope,
+) -> CmdResult<Moments> {
+    let mut photos = chosen(&state, &scope).await?;
+    photos.retain(|p| moments::may_be_photo(&p.name));
+    let handle = app.clone();
+    let went = check_all(&app, "Looking for people and dates", photos, move |p| {
+        let portrait = portrait_of(&handle, &p.path)?;
+        let taken = plan::taken(p, worker::details(p.path.clone()).taken);
+        Ok(Candidate::new(p.clone(), &taken, portrait))
+    })
+    .await?;
+    save_seen(&app);
+    let all: Vec<Candidate> = went.found.into_iter().map(|(_, c)| c).collect();
+    Ok(Moments {
+        moments: moments::find(&all, chrono::Local::now().date_naive()),
+        looked: all.len(),
+        failed: went.failed,
+        stopped: went.stopped,
+    })
+}
+
+/// The same facts for photos the user chose, oldest first.
+#[tauri::command]
+pub async fn moments_photos(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    scope: Scope,
+) -> CmdResult<Vec<Photo>> {
+    let photos = chosen(&state, &scope).await?;
+    if photos.len() > MOST_CHOSEN {
+        return Err(format!("Choose up to {MOST_CHOSEN} photos."));
+    }
+    background(move || {
+        let mut all: Vec<Candidate> = Vec::new();
+        for p in photos {
+            let portrait = portrait_of(&app, &p.path)
+                .map_err(|e| format!("TidyAI can't open {}: {e}", p.name))?;
+            let taken = plan::taken(&p, worker::details(p.path.clone()).taken);
+            all.push(Candidate::new(p, &taken, portrait));
+        }
+        save_seen(&app);
+        all.sort_by_key(|c| c.taken);
+        Ok(all.iter().map(Candidate::photo).collect())
+    })
+    .await?
+}
+
+/// Photos in one memory that the user puts together.
+const MOST_CHOSEN: usize = 20;
 
 // ------------------------------------------------------------------- plans ---
 

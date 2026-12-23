@@ -23,7 +23,8 @@ export async function videoKind(width: number, height: number): Promise<VideoKin
   if (await canEncodeVideo("avc", { width, height, bitrate: 5e6 })) {
     return { playsEverywhere: true, codec: "avc", extension: "mp4", format: (long) => new Mp4OutputFormat({ fastStart: long ? false : "in-memory" }) };
   }
-  for (const codec of ["vp9", "vp8"] as const) {
+  // VP8 first: WebKit on Linux makes VP9 files many times larger than asked for.
+  for (const codec of ["vp8", "vp9"] as const) {
     if (await canEncodeVideo(codec, { width, height, bitrate: 5e6 })) {
       return { playsEverywhere: false, codec, extension: "webm", format: () => new WebMOutputFormat() };
     }

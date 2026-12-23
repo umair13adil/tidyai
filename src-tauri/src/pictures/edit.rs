@@ -605,7 +605,7 @@ mod system {
 // ------------------------------------------------- likeness and sharpness ---
 
 /// What TidyAI compares pictures by.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Measure {
     /// 128 bits: whether each spot is lighter than the one next to and below it.
     pub print: [u64; 2],
@@ -616,7 +616,10 @@ pub struct Measure {
 }
 
 pub fn measure(path: &Path) -> io::Result<Measure> {
-    let image = open(path)?.image;
+    Ok(measure_image(&open(path)?.image))
+}
+
+pub fn measure_image(image: &DynamicImage) -> Measure {
     let small = image.resize_exact(9, 9, FilterType::Triangle).to_luma8();
     let at = |x, y| small.get_pixel(x, y)[0];
     let mut print = [0u64; 2];
@@ -631,12 +634,12 @@ pub fn measure(path: &Path) -> io::Result<Measure> {
             }
         }
     }
-    Ok(Measure {
+    Measure {
         print,
         width: image.width(),
         height: image.height(),
-        sharpness: sharpness(&image),
-    })
+        sharpness: sharpness(image),
+    }
 }
 
 impl Measure {

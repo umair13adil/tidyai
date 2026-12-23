@@ -32,6 +32,12 @@
 - [ ] Remove the background of a picture (needs one more model)
 - [ ] HEIC photos on Linux
 
+## v1.2: Memories
+
+- [x] Offer Memories when a folder has photos of people
+- [x] Find moments: this week in past years, trips, special days, the best of a year
+- [x] Collages, framed photos and animated videos in four styles, with your own music
+
 ## v1.3: Videos
 - [x] Detect what kind of videos a folder holds, and suggest what fits
 - [x] Film mode: sort by genre, year or decade with a built-in film list, and clean up names

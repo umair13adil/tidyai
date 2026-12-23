@@ -1764,3 +1764,201 @@ button.tool-title:hover:not(:disabled) {
   align-items: baseline;
   gap: 8px;
 }
+
+/* ---------- memories ---------- */
+
+.moment-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.moment {
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.moment:hover {
+  border-color: var(--teal-500);
+}
+
+.moment-photos {
+  display: grid;
+  grid-template: 1fr 1fr / 2fr 1fr;
+  gap: 2px;
+  aspect-ratio: 3 / 2;
+}
+
+.moment-photos .thumb {
+  min-width: 0;
+  min-height: 0;
+}
+
+.moment-photos .thumb:first-child {
+  grid-row: span 2;
+}
+
+.moment-photos[data-count="4"] {
+  grid-template: repeat(3, 1fr) / 2fr 1fr;
+}
+
+.moment-photos[data-count="4"] .thumb:first-child {
+  grid-row: span 3;
+}
+
+.moment-text {
+  gap: 2px;
+  padding: 12px 14px;
+}
+
+.memory {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 28px;
+}
+
+.memory-preview {
+  flex: 1 1 280px;
+  max-width: 460px;
+  gap: 10px;
+  position: sticky;
+  top: 0;
+}
+
+.memory-preview canvas {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  max-height: min(68vh, 640px);
+  border-radius: 10px;
+  background: var(--sunken);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.16);
+}
+
+.memory-preview input[type="range"] {
+  accent-color: var(--teal);
+  min-width: 0;
+}
+
+.memory-options {
+  flex: 2 1 400px;
+  min-width: 0;
+  gap: 18px;
+}
+
+.memory-options fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+
+.memory-options legend,
+.field-label,
+.field {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.memory-options legend {
+  padding: 0 0 6px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 160px;
+}
+
+.field input {
+  font: inherit;
+  font-weight: 400;
+  height: 40px;
+  padding: 0 12px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+
+.memory-text {
+  flex-wrap: wrap;
+}
+
+.style-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.style {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  text-align: left;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.style[aria-pressed="true"] {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 1px var(--teal);
+}
+
+.memory-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.memory-photo {
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid var(--teal);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.memory-photo[aria-pressed="false"] {
+  border-color: transparent;
+  opacity: 0.4;
+}
+
+.file-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.file-btn:focus-within {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.file-btn input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}

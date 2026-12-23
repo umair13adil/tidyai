@@ -3,6 +3,7 @@
 
 use super::Action;
 use super::edit::{Edit, Format, Turn};
+use super::faces::Portrait;
 use crate::llm::{self, server::Endpoint};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -389,6 +390,25 @@ const MAX_SEEN: usize = 20_000;
 #[serde(default)]
 pub struct Seen {
     looks: HashMap<String, SeenLook>,
+    /// Where faces are in photos, for Memories. Not whose they are.
+    #[serde(default)]
+    portraits: HashMap<String, SeenPortrait>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SeenPortrait {
+    at: u64,
+    portrait: Portrait,
+}
+
+/// Drops the oldest tenth once there are too many.
+fn keep_newest<T>(map: &mut HashMap<String, T>, at: impl Fn(&T) -> u64) {
+    if map.len() > MAX_SEEN {
+        let mut times: Vec<u64> = map.values().map(&at).collect();
+        times.sort_unstable();
+        let oldest = times[MAX_SEEN / 10];
+        map.retain(|_, s| at(s) > oldest);
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -416,20 +436,22 @@ impl Seen {
     pub fn add(&mut self, key: String, look: Look) {
         let at = crate::history::now();
         self.looks.insert(key, SeenLook { at, look });
-        if self.looks.len() > MAX_SEEN {
-            let mut times: Vec<u64> = self.looks.values().map(|s| s.at).collect();
-            times.sort_unstable();
-            let oldest = times[MAX_SEEN / 10];
-            self.looks.retain(|_, s| s.at > oldest);
-        }
+        keep_newest(&mut self.looks, |s| s.at);
     }
 
-    pub fn len(&self) -> usize {
-        self.looks.len()
+    pub fn portrait(&self, key: &str) -> Option<&Portrait> {
+        self.portraits.get(key).map(|s| &s.portrait)
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.looks.is_empty()
+    pub fn add_portrait(&mut self, key: String, portrait: Portrait) {
+        let at = crate::history::now();
+        self.portraits.insert(key, SeenPortrait { at, portrait });
+        keep_newest(&mut self.portraits, |s| s.at);
+    }
+
+    /// How many pictures the vision model described, and how many were checked for faces.
+    pub fn len(&self) -> (usize, usize) {
+        (self.looks.len(), self.portraits.len())
     }
 }
 
