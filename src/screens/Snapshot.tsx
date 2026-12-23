@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
+import { FileBrowser } from "../components/FileBrowser";
 import { WorkProgress } from "../components/WorkProgress";
 import { RequestBox, SuggestionLists } from "../components/ui";
 import { canAsk, countOf, errorText, formatBytes, tidy, useModelStatus } from "../lib/service";
@@ -35,6 +36,7 @@ export function Snapshot({ folder, onPreview, onChangeFolder }: Props) {
   const [advice, setAdvice] = useState<"none" | "asking" | "done">("none");
   const [found, setFound] = useState(0);
   const modelReady = canAsk(useModelStatus());
+  const [tab, setTab] = useState<"overview" | "files">("overview");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,6 +48,7 @@ export function Snapshot({ folder, onPreview, onChangeFolder }: Props) {
     setOverview(null);
     setAdvice("none");
     setFound(0);
+    setTab("overview");
     const progress = tidy.onScanProgress((n) => live && setFound(n));
     tidy
       .scanFolder(folder)
@@ -134,81 +137,96 @@ export function Snapshot({ folder, onPreview, onChangeFolder }: Props) {
         </button>
       </header>
 
-      <p style={{ fontSize: 17, lineHeight: "26px" }}>
-        {snap.name} has <strong>{countOf(snap.files, "file")}</strong>
-        {snap.folders > 0 && ` in ${countOf(snap.folders, "subfolder")}`} using <strong>{formatBytes(snap.totalBytes)}</strong>. {snap.summary}
-      </p>
-
-      <div className="grid-3">
-        <div className="stat">
-          <div className="small">Files</div>
-          <div className="value">{snap.files.toLocaleString()}</div>
-          {snap.folders > 0 && <div className="small">{snap.loose.toLocaleString()} not in a subfolder</div>}
-        </div>
-        <div className="stat">
-          <div className="small">Size</div>
-          <div className="value">{formatBytes(snap.totalBytes)}</div>
-        </div>
-        <div className="stat">
-          <div className="small">Oldest file</div>
-          <div className="value">{snap.oldest ?? "—"}</div>
-        </div>
-      </div>
-
       {snap.files > 0 && (
-      <section className="card stack" style={{ gap: 14 }} aria-labelledby="types-title">
-        <h2 id="types-title" className="h2">
-          What is in here
-        </h2>
-        <div className="type-bar" aria-hidden="true">
-          {snap.byType.map((t) => (
-            <div key={t.label} style={{ width: `${total ? (t.count / total) * 100 : 0}%`, background: typeColors[t.label] ?? "#CBD5E1" }} />
-          ))}
+        <div className="tabs" role="group" aria-label="What to show" style={{ alignSelf: "flex-start" }}>
+          <button type="button" aria-pressed={tab === "overview"} onClick={() => setTab("overview")}>
+            Overview
+          </button>
+          <button type="button" aria-pressed={tab === "files"} onClick={() => setTab("files")}>
+            Files
+          </button>
         </div>
-        <ul className="legend" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-          {snap.byType.map((t) => (
-            <li key={t.label} className="legend-item">
-              <span className="swatch" style={{ background: typeColors[t.label] ?? "#CBD5E1" }} />
-              <span>{t.label}</span>
-              <span className="muted">{t.count.toLocaleString()}</span>
-            </li>
-          ))}
-        </ul>
-        {snap.note && <p className="small">{snap.note}</p>}
-      </section>
       )}
 
-      <section className="stack" style={{ gap: 10 }} aria-labelledby="suggestions-title">
-        <h2 id="suggestions-title" className="h2">
-          Recommended next steps
-        </h2>
-        {suggestions.length > 0 && (
-          <p className="small" role="status">
-            {advice === "asking"
-              ? "Picked from the types of files found. The AI model on this computer is now looking at the file and folder names to choose better. You don’t have to wait."
-              : advice === "done"
-                ? (overview ?? "Chosen by the AI model on this computer.")
-                : "Picked from the types of files found."}
-          </p>
-        )}
-        {error && (
-          <p className="error-text" role="alert">
-            {error}
-          </p>
-        )}
-        {suggestions.length === 0 && (
-          <p className="small">
-            {snap.files === 0
-              ? "There are no files in this folder or its subfolders. Add files to it, or choose another folder."
-              : "Nothing to suggest here. This folder already looks tidy."}
-          </p>
-        )}
-        <SuggestionLists suggestions={suggestions} onPick={pick} disabled={busy} />
-        {advice === "done" && <p className="small">The AI model can be wrong. You see every change before it happens.</p>}
-        {busy && <WorkProgress />}
-      </section>
+      {tab === "files" && <FileBrowser folder={folder} />}
+      {/* Only hidden, so a request being typed or worked on is kept. */}
+      <div style={{ display: tab === "overview" ? "contents" : "none" }}>
+        <p style={{ fontSize: 17, lineHeight: "26px" }}>
+          {snap.name} has <strong>{countOf(snap.files, "file")}</strong>
+          {snap.folders > 0 && ` in ${countOf(snap.folders, "subfolder")}`} using <strong>{formatBytes(snap.totalBytes)}</strong>. {snap.summary}
+        </p>
 
-      <RequestBox folder={folder} folderName={snap.name} onSubmit={async (text) => onPreview(await tidy.previewRequest(folder, text))} />
+        <div className="grid-3">
+          <div className="stat">
+            <div className="small">Files</div>
+            <div className="value">{snap.files.toLocaleString()}</div>
+            {snap.folders > 0 && <div className="small">{snap.loose.toLocaleString()} not in a subfolder</div>}
+          </div>
+          <div className="stat">
+            <div className="small">Size</div>
+            <div className="value">{formatBytes(snap.totalBytes)}</div>
+          </div>
+          <div className="stat">
+            <div className="small">Oldest file</div>
+            <div className="value">{snap.oldest ?? "—"}</div>
+          </div>
+        </div>
+
+        {snap.files > 0 && (
+        <section className="card stack" style={{ gap: 14 }} aria-labelledby="types-title">
+          <h2 id="types-title" className="h2">
+            What is in here
+          </h2>
+          <div className="type-bar" aria-hidden="true">
+            {snap.byType.map((t) => (
+              <div key={t.label} style={{ width: `${total ? (t.count / total) * 100 : 0}%`, background: typeColors[t.label] ?? "#CBD5E1" }} />
+            ))}
+          </div>
+          <ul className="legend" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {snap.byType.map((t) => (
+              <li key={t.label} className="legend-item">
+                <span className="swatch" style={{ background: typeColors[t.label] ?? "#CBD5E1" }} />
+                <span>{t.label}</span>
+                <span className="muted">{t.count.toLocaleString()}</span>
+              </li>
+            ))}
+          </ul>
+          {snap.note && <p className="small">{snap.note}</p>}
+        </section>
+        )}
+
+        <section className="stack" style={{ gap: 10 }} aria-labelledby="suggestions-title">
+          <h2 id="suggestions-title" className="h2">
+            Recommended next steps
+          </h2>
+          {suggestions.length > 0 && (
+            <p className="small" role="status">
+              {advice === "asking"
+                ? "Picked from the types of files found. The AI model on this computer is now looking at the file and folder names to choose better. You don’t have to wait."
+                : advice === "done"
+                  ? (overview ?? "Chosen by the AI model on this computer.")
+                  : "Picked from the types of files found."}
+            </p>
+          )}
+          {error && (
+            <p className="error-text" role="alert">
+              {error}
+            </p>
+          )}
+          {suggestions.length === 0 && (
+            <p className="small">
+              {snap.files === 0
+                ? "There are no files in this folder or its subfolders. Add files to it, or choose another folder."
+                : "Nothing to suggest here. This folder already looks tidy."}
+            </p>
+          )}
+          <SuggestionLists suggestions={suggestions} onPick={pick} disabled={busy} />
+          {advice === "done" && <p className="small">The AI model can be wrong. You see every change before it happens.</p>}
+          {busy && <WorkProgress />}
+        </section>
+
+        <RequestBox folder={folder} folderName={snap.name} onSubmit={async (text) => onPreview(await tidy.previewRequest(folder, text))} />
+      </div>
     </main>
   );
 }

@@ -14,6 +14,8 @@ TidyAI looks inside folders you choose. It reads file names, sizes, dates and ty
 - **Working with videos.** In Videos, it opens the videos in the folder you choose to show stills, work out what kind of videos they are and make the copies you ask for. It also reads the details saved in a video, such as the date, the camera and whether there is a location. When you use an AI tool there, the AI model on your computer looks at a few stills from each video and describes what they show. The sound is not analyzed.
 - **Recognizing films.** It compares the names of film files with a list of films that comes with TidyAI, to find their year and genre. This happens on your computer, and film names are not sent anywhere.
 
+To show which files you opened lately, it reads the list of recently opened files that your system keeps. It uses only the entries for the folder you chose, and keeps no copy of the list.
+
 To find AI models you already have, it looks in the model folders of other AI apps, such as Ollama and LM Studio. If there is no model there, or when you ask it to search, it also looks through the folder and file names in your user folder and on your PC's built-in drives. It opens only the AI model files it finds, and keeps no list of the rest. All of this happens on your computer.
 
 ## The AI model

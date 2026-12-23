@@ -23,6 +23,9 @@ pub struct Settings {
     pub skip_clashes: bool,
     /// How the user likes documents to be named. None until they choose.
     pub naming: Option<crate::naming::Style>,
+    /// Which files come first in a folder. None until the user chooses.
+    pub file_order: Option<crate::files::Order>,
+    pub file_view: crate::files::View,
 }
 
 impl Default for Settings {
@@ -35,6 +38,8 @@ impl Default for Settings {
             last_folder: None,
             skip_clashes: false,
             naming: None,
+            file_order: None,
+            file_view: crate::files::View::default(),
         }
     }
 }

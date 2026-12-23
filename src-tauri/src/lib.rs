@@ -8,6 +8,7 @@ pub mod content;
 pub mod disk_search;
 pub mod download;
 pub mod executor;
+pub mod files;
 pub mod hardware;
 pub mod history;
 pub mod journal;
@@ -18,6 +19,7 @@ pub mod models;
 pub mod naming;
 pub mod pictures;
 pub mod policy;
+pub mod recent;
 pub mod report;
 pub mod scan;
 pub mod settings;
@@ -119,6 +121,7 @@ pub fn run() {
             tauri_app.manage(pictures::PictureState::default());
             tauri_app.manage(videos::VideoState::default());
             tauri_app.manage(made::Made::default());
+            tauri_app.manage(files::FilesState::default());
             let args: Vec<String> = std::env::args_os()
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect();
@@ -158,6 +161,8 @@ pub fn run() {
             app::add_folder,
             app::take_opened_folder,
             app::scan_folder,
+            files::list_files,
+            files::set_file_view,
             app::suggestions,
             app::recommend,
             app::preview_suggestion,
