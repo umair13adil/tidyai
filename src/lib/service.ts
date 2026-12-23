@@ -20,6 +20,7 @@ import type {
   ModelStatus,
   NamingStyle,
   PlanPreview,
+  Recommendations,
   RenderedReport,
   ReportStatus,
   RunResult,
@@ -66,8 +67,13 @@ export const tidy = {
     getCurrentWebview().onDragDropEvent(({ payload }) =>
       fn({ over: payload.type === "enter" || payload.type === "over", paths: payload.type === "drop" ? payload.paths : [] }),
     ),
+  /** Looks through the folder and all its subfolders. */
   scanFolder: (path: string) => invoke<FolderSnapshot>("scan_folder", { path }),
+  /** The number of files found so far, while a folder is scanned. */
+  onScanProgress: (fn: (files: number) => void) => listen<number>("scan-progress", (e) => fn(e.payload)),
   suggestions: (path: string) => invoke<Suggestion[]>("suggestions", { path }),
+  /** Asks the AI model which suggestions matter most here. Takes a while. */
+  recommend: (path: string) => invoke<Recommendations>("recommend", { path }),
   previewSuggestion: (path: string, skill: SuggestionId) => invoke<PlanPreview>("preview_suggestion", { path, skill }),
   previewRequest: (path: string, request: string) => invoke<PlanPreview>("preview_request", { path, request }),
   /** The same new names in another style. Replaces the plan. */
@@ -156,6 +162,11 @@ export function useModelStatus(): ModelStatus {
     };
   }, []);
   return status;
+}
+
+/** True if the AI model can answer. One that isn't loaded starts on its own. */
+export function canAsk(status: ModelStatus): boolean {
+  return status.state === "ready" || status.state === "asleep" || status.state === "warming_up";
 }
 
 /** Live state of the folder report. Null until the first answer arrives. */

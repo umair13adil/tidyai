@@ -1,5 +1,6 @@
 //! TidyAI core: Tauri setup and the commands the UI can call.
 
+pub mod advice;
 pub mod agent;
 pub mod ai;
 pub mod app;
@@ -16,6 +17,7 @@ pub mod models;
 pub mod naming;
 pub mod policy;
 pub mod report;
+pub mod scan;
 pub mod settings;
 pub mod skills;
 pub mod tools;
@@ -147,6 +149,7 @@ pub fn run() {
             app::take_opened_folder,
             app::scan_folder,
             app::suggestions,
+            app::recommend,
             app::preview_suggestion,
             app::preview_request,
             app::restyle_names,
