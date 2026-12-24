@@ -155,6 +155,19 @@ pub fn unclear(name: &str) -> bool {
         "whatsapp",
         "adobe",
         "camscanner",
+        // What cameras, phones and drones call their pictures and videos.
+        "dsc",
+        "dscn",
+        "dscf",
+        "dsci",
+        "cimg",
+        "pict",
+        "pxl",
+        "vid",
+        "mov",
+        "mvi",
+        "dji",
+        "gopr",
     ];
     let stem = stem(name).to_lowercase();
     let hex = stem.chars().filter(|c| c.is_ascii_hexdigit()).count();
@@ -468,6 +481,10 @@ mod tests {
             "20260314_101112.pdf",
             "8f14e45f-ceea-467f-a0e6-1b2c3d4e5f60.pdf",
             "IMG_2041.pdf",
+            "DSC_0042.jpg",
+            "DSCN0010.jpg",
+            "PXL_20260504_102030123.jpg",
+            "VID_20260504_102030.mp4",
             "download.pdf",
         ] {
             assert!(unclear(n), "{n}");
