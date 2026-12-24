@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   FolderSnapshot,
   FoundModel,
@@ -23,6 +23,7 @@ import type {
   Recommendations,
   RenderedReport,
   ReportStatus,
+  RunChanges,
   RunResult,
   Settings,
   SuggestedFolder,
@@ -85,9 +86,11 @@ export const tidy = {
    * `skipClashes` is remembered for next time. Null if there was nothing to choose.
    */
   applyPlan: (planId: string, excluded: number[], skipClashes: boolean | null) =>
-    invoke<RunResult>("apply_plan", { planId, excluded, skipClashes }),
+    invoke<RunResult>("apply_plan", { planId, excluded, skipClashes }).then((r) => filesChanged(r.runId, r)),
   stopRun: () => invoke<void>("stop_run"),
-  undoRun: (runId: string) => invoke<UndoResult>("undo_run", { runId }),
+  undoRun: (runId: string) => invoke<UndoResult>("undo_run", { runId }).then((r) => filesChanged(runId, r)),
+  /** What a run did to each file, and where the files are now. */
+  runChanges: (runId: string) => invoke<RunChanges>("run_changes", { runId }),
   history: () => invoke<HistoryRun[]>("history"),
 
   reportStatus: () => invoke<ReportStatus>("report_status"),
@@ -131,6 +134,48 @@ export async function chooseModelFile(): Promise<string | null> {
     filters: [{ name: "GGUF model", extensions: ["gguf"] }],
   });
   return typeof picked === "string" ? picked : null;
+}
+
+// Screens that stay open have to show what a run or an undo did, wherever it was started.
+const onChange = new Set<(runId: string) => void>();
+
+/** Calls `fn` after TidyAI changed files. Returns a function that stops it. */
+export function onFilesChanged(fn: (runId: string) => void): () => void {
+  onChange.add(fn);
+  return () => void onChange.delete(fn);
+}
+
+/** Tells every screen, and passes `result` on. */
+export function filesChanged<T>(runId: string, result: T): T {
+  onChange.forEach((fn) => fn(runId));
+  return result;
+}
+
+export function useFilesChanged(fn: (runId: string) => void) {
+  const latest = useRef(fn);
+  latest.current = fn;
+  useEffect(() => onFilesChanged((runId) => latest.current(runId)), []);
+}
+
+/** Counts the changes to files, with the new path of each file that the last one moved. */
+export interface Refresh {
+  count: number;
+  moved: Map<string, string>;
+}
+
+export function useRefresh(): Refresh {
+  const [refresh, setRefresh] = useState<Refresh>({ count: 0, moved: new Map() });
+  useFilesChanged(async (runId) => {
+    const run = await tidy.runChanges(runId).catch(() => null);
+    const moved = new Map<string, string>();
+    for (const c of run?.changes ?? []) {
+      if (c.kind === "new" || !c.from) continue;
+      if (c.state === "done") moved.set(c.from, c.to);
+      if (c.state === "undone") moved.set(c.to, c.from);
+    }
+    setRefresh((r) => ({ count: r.count + 1, moved }));
+  });
+  return refresh;
 }
 
 // One shared copy of the model status, so every component sees the same value.
@@ -238,7 +283,7 @@ export function describeHardware(hw: Hardware): string {
 /** What to tell the user when Undo could not put everything back. Null if it did. */
 export function undoProblem(r: UndoResult): string | null {
   if (r.failed === 0) return null;
-  return `${countOf(r.restored, "file")} put back. ${countOf(r.failed, "file")} couldn’t be put back, because ${r.failed === 1 ? "it is" : "they are"} open, missing, or the old name is taken. History shows which. You can try Undo again.`;
+  return `${countOf(r.restored, "file")} put back. ${countOf(r.failed, "file")} couldn’t be put back, because ${r.failed === 1 ? "it is" : "they are"} open, missing, or the old name is taken. The list of files shows which. You can try Undo again.`;
 }
 
 /** "Qwen3 4B · Q4_K_M · 2.5 GB" */

@@ -222,11 +222,26 @@ export interface TraceEntry {
 
 export type StepState = "pending" | "done" | "skipped" | "undone";
 
-export interface HistoryStep {
-  op: "create folder" | "move" | "rename" | "save copy" | "save PDF" | "save text";
-  detail: string;
+/** One file of a run, before and after. */
+export interface Change {
+  kind: "move" | "rename" | "new";
+  /** For a new file, what it was made from, if that is one file. */
+  from: string | null;
+  to: string;
   state: StepState;
-  error?: string;
+  error: string | null;
+  /** Where the file is now. Null if it isn't there anymore. */
+  now: string | null;
+  /** It can be shown as a small picture. */
+  thumb: boolean;
+}
+
+export interface RunChanges {
+  folder: string;
+  undone: boolean;
+  /** The first changes. New folders are left out. */
+  changes: Change[];
+  total: number;
 }
 
 /** A run as saved in TidyAI's journal on disk. */
@@ -247,8 +262,6 @@ export interface HistoryRun {
   skipped: number;
   newFolders: number;
   trace: TraceEntry[];
-  steps: HistoryStep[];
-  totalSteps: number;
 }
 
 export interface AllowedFolder {

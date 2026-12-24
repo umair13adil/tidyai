@@ -943,42 +943,66 @@ a:hover {
   cursor: pointer;
 }
 
-.steps {
+.changed-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.changed {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
   border-top: 1px solid var(--border);
-  padding-top: 10px;
+}
+
+.changed-picture {
+  flex: none;
+  width: 56px;
+  height: 42px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.changed-sides {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+}
+
+.changed-sides > svg {
+  color: var(--muted);
+}
+
+.changed-side {
   display: flex;
   flex-direction: column;
 }
 
-.step {
-  display: flex;
-  gap: 10px;
-  font-size: 13px;
-  line-height: 26px;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-}
-
-.step .op {
-  width: 112px;
-  flex: none;
-  color: var(--muted);
-}
-
-.step .spacer {
-  min-width: 0;
+.changed-text {
   overflow-wrap: anywhere;
 }
 
-.step.skipped,
-.step.pending,
-.step.undone {
+.changed-name {
+  font-size: 14px;
   color: var(--muted);
 }
 
-.step-state {
-  flex: none;
-  font-family: inherit;
-  font-size: 12px;
+/* The side that is true now stands out. */
+.changed-side[data-current] .changed-name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.changed-note {
+  grid-column: 1 / -1;
+}
+
+.changed-note.warn {
   color: var(--warn-text);
 }
 

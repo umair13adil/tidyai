@@ -2,6 +2,7 @@
  * a temporary file next to where they belong, and saved as one run in History. */
 import { invoke } from "@tauri-apps/api/core";
 import { canEncodeVideo, Mp4OutputFormat, StreamTarget, WebMOutputFormat, type OutputFormat, type StreamTargetChunk } from "mediabunny";
+import { filesChanged } from "./service";
 import type { RunResult } from "./types";
 
 export interface Saved extends RunResult {
@@ -59,4 +60,4 @@ export class MadeFile {
 
 /** Gives finished files their names. One undo covers all of them. */
 export const saveMade = (files: MadeFile[], title: string, kind: string): Promise<Saved> =>
-  invoke("made_save", { ids: files.map((f) => f.id), title, kind });
+  invoke<Saved>("made_save", { ids: files.map((f) => f.id), title, kind }).then((r) => filesChanged(r.runId, r));

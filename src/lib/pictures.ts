@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState } from "react";
 import { isVideo, still } from "./media";
-import { errorText } from "./service";
+import { errorText, onFilesChanged } from "./service";
 import type { Photo } from "./memories";
 import type { ModelDownload, PlanPreview } from "./types";
 
@@ -149,10 +149,8 @@ export async function thumbnail(path: string, max: number, wanted: () => boolean
   }
 }
 
-/** Call after files changed, because another picture can have the same path now. */
-export function forgetThumbnails() {
-  cache.clear();
-}
+// Another picture can have the same path now.
+onFilesChanged(() => cache.clear());
 
 // -------------------------------------------------------- the model that sees ---
 
