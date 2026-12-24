@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <b>A local-first agent harness that lets a small AI model organize your files, without letting it touch them directly.</b><br>
-  The model proposes. Rust checks. You approve. No cloud, no account, no cost.
+  <b>Sort, rename, find and edit your files, photos and videos with AI that runs on your own computer.</b><br>
+  You see every change before it happens and can undo it later. No cloud, no account, no cost.
 </p>
 
 <p align="center">
@@ -19,103 +19,121 @@
 
 ---
 
+<p align="center"><img src="docs/store/screenshot-1-overview.png" alt="A Downloads folder in TidyAI: 33 files by type, and recommended next steps such as finding duplicates and setting installers aside" width="820"></p>
+
 > [!NOTE]
-> TidyAI is in early development. The app runs end to end (find or download a model, scan a folder, preview, apply, undo, history), but there are no signed installers yet. See [Status](#status).
+> TidyAI is in early development. The current version is 1.4.0. There is no public download yet, so for now you [build it from source](#build-from-source). See [Status](#status).
 
-## What is TidyAI?
+## What TidyAI does
 
-TidyAI is two things in one repo:
+| | What you can do |
+|---|---|
+| **[Folders](#folders)** | See what is in a folder and its subfolders, get recommendations, sort by type or month, rename documents by content, set duplicates and installers aside |
+| **[Files](#files)** | Browse everything newest, oldest, recently opened, least used, largest or by type first |
+| **[Images](#images)** | Rename photos by what they show, sort by subject, find by description, copy text, find look-alikes and blurry shots, edit copies |
+| **[Memories](#memories)** | Turn photos into collages, framed photos and animated videos |
+| **[Videos](#videos)** | Tell phone clips, TV shows and films apart, sort films by genre or year, clean up names, make smaller copies |
+| **[Reports](#reports)** | See what takes up space in any folder, and share the result as one web page |
+| **[Changes and History](#preview-apply-undo)** | Check every change first, see what changed afterwards, and undo a whole run |
 
-- **A desktop assistant** that organizes your files from plain-language requests.
-- **An agent harness** written in Rust: the code around the model that limits what it can propose, checks every step and makes the result reversible.
-
-You can ask for things like:
+You can click a suggestion or ask in plain words:
 
 > "Sort my Downloads folder by file type"
 > "Rename my scans by what is in them"
 > "Find duplicate files"
 > "Show me photos with a dog"
-> "Show me the biggest files I haven't opened in a year"
 
-The model runs locally through [llama.cpp](https://github.com/ggml-org/llama.cpp), so your files and requests stay on your machine. The target is an ordinary laptop with **8 GB of RAM** and integrated graphics.
+The AI models run locally through [llama.cpp](https://github.com/ggml-org/llama.cpp), so your files and requests stay on your machine. The target is an ordinary laptop with **8 GB of RAM** and integrated graphics. Many tools need no AI model at all.
 
-## How it works
+## A tour of the app
 
-These screenshots are from the running app on Linux, using a demo Downloads folder.
+### First start
 
-### 1. Use a model you already have, or download one
+TidyAI looks for GGUF models already on your computer: the llama.cpp and Hugging Face caches, LM Studio, Ollama, Jan and GPT4All. If there is none, it searches your user folder and, on Windows, the built-in drives. The best one it finds is selected, and you can pick another or download the recommended one. Nothing is downloaded without asking.
 
-On first launch TidyAI looks for GGUF models that are already on your computer: the llama.cpp cache (where `llama-server -hf` saves them), the Hugging Face cache, LM Studio, Ollama, Jan and GPT4All. If there is none, it searches your user folder and, on Windows, the built-in drives. The best one it finds is selected, and you can pick another or download the recommended model instead. Nothing is downloaded without asking.
+Then you pick a folder. TidyAI only works in the folders you give it, and you can add more at any time.
 
-<p align="center"><img src="docs/screenshots/welcome-found-model.png" alt="Welcome screen: TidyAI found Qwen3 4B in the llama.cpp cache and offers Use this model or Download instead" width="820"></p>
+### Folders
 
-### 2. Pick one folder
+TidyAI looks through the folder and all its subfolders and lists the actions that fit what it finds. This works at once, without a model. The model on your computer then reads the counts and some file and folder names, picks the one to three actions that help most and says why.
 
-TidyAI only works in the folders you give it. Start with one and add more later in Settings.
+- Sort by type, group by month, or sort photos by month
+- Rename screenshots by date, and documents by what is written in them (scans on Windows only)
+- Move identical copies and installers to a folder to review
+- List the largest and oldest files
 
-<p align="center"><img src="docs/screenshots/pick-folder.png" alt="Pick a folder: Downloads, Desktop or Documents, or choose another" width="820"></p>
+Apps, code projects and saved web pages are counted but never taken apart. Files in subfolders you named yourself stay there unless you choose an action that says otherwise.
 
-### 3. See what is in it, and get suggestions
+TidyAI can remember the tasks you repeat and how you like files to be named. This stays on your computer, and you can turn it off or clear it in Settings.
 
-TidyAI looks through the folder and all its subfolders and lists the actions that fit the types of files it finds: photos by month, documents renamed by content, installers and duplicates set aside, and so on. That works at once, without the AI model. The model on your computer then reads the counts and some file and folder names, picks the one to three actions that help most and says why. You can click any action or type a request in Ask TidyAI.
+<p align="center"><img src="docs/store/screenshot-9-duplicates.png" alt="Preview of moving five duplicate files to one folder to review, each listed under the file that is kept" width="820"></p>
 
-Apps, code projects and saved web pages inside the folder are counted but never taken apart. Files in subfolders you named yourself stay there unless you choose an action that says otherwise.
+### Files
 
-<p align="center"><img src="docs/screenshots/folder-snapshot.png" alt="Folder snapshot: 382 files in 8 subfolders, a breakdown by type and the next steps the AI model recommends, each with a reason" width="820"></p>
+The Files tab lists every file in the folder and its subfolders. Choose what comes first, and show it as a list, with details, as a grid or in sections. TidyAI reads documents and lists changes in the same order.
 
-The Files tab lists every file in the folder and its subfolders. Choose what comes first: newest, oldest, recently opened, least used, largest, or by type. Show it as a list, with details, as a grid or in sections. TidyAI reads documents and lists changes in the same order.
+<p align="center"><img src="docs/store/screenshot-7-files.png" alt="Files tab: a grid of photos, newest first" width="820"></p>
 
-<p align="center"><img src="docs/screenshots/files.png" alt="Files tab: a folder grouped by type, with pictures shown as thumbnails" width="820"></p>
+### Images
 
-### 4. Preview every change before anything happens
+A small vision model on your computer can rename pictures by what they show, sort them by subject, find them by description, describe them or copy the text in them.
 
-Each plan is shown in full before it runs. Untick any file you want to leave alone. When names clash, TidyAI adds a number or skips the file, whichever you choose. It never overwrites and nothing is ever deleted.
+<p align="center"><img src="docs/store/screenshot-3-rename-photos.png" alt="Preview of 19 photos renamed by what they show, such as DSC_0420.jpg to Cat in hollow log.jpg" width="820"></p>
 
-<p align="center"><img src="docs/screenshots/preview.png" alt="Preview: move 25 files into 7 new folders, before and after" width="820"></p>
+Other tools need no model:
 
-### 5. Apply, and undo if you change your mind
+- **Organize:** sort by month taken, rename by date, find look-alikes and blurry photos
+- **Edit copies:** resize, make smaller, convert to JPG or PNG (also from iPhone HEIC on Windows and macOS), improve light, black and white, turn, mirror, crop, remove the location and camera details, or put pictures in one PDF
 
-<p align="center"><img src="docs/screenshots/done.png" alt="Done: moved 25 files into 7 folders, with an Undo all changes button" width="820"></p>
+Edits are saved as copies, and your originals stay as they are.
 
-### 6. History keeps every step
+<p align="center"><img src="docs/store/screenshot-4-images.png" alt="Images: a folder of photos with a search box and AI tools to rename, sort, describe and copy text" width="820"></p>
 
-Every request and run is saved on your computer: what you asked, which action the model picked, the plan, your approval and each file step. Any run can be undone from here.
+### Memories
 
-After a run, and in History, every changed file is listed with its name and folder before and after, and a button that shows it in File Explorer or Finder.
+Memories appears in Images when a folder has photos of people. It looks for moments worth sharing, such as a trip, a special day or this week in past years. Turn a moment, or up to 20 photos you select, into a collage, a framed photo or an animated video.
 
-<p align="center"><img src="docs/screenshots/history.png" alt="History: a rename run expanded to show its trace and each rename step, plus an undone sort and a read-only search" width="820"></p>
+There are four styles, shapes for WhatsApp Status, posts and wide screens, vintage colors, and room for a title and your own music. Videos are MP4 files under 16 MB on Windows and macOS, and WebM files on Linux. TidyAI finds where faces are so a collage doesn't cut them off. It does not recognize who people are.
 
-### 7. Report on any folder, and share it
+<p align="center"><img src="docs/store/screenshot-5-memories.png" alt="Memories: a scrapbook collage of six photos next to choices for style, shape, colors and title" width="820"></p>
 
-Reports looks through any folder and its subfolders and shows what takes up the space, how old the files are, the largest files and how much identical copies use. It only reads, and it works without the AI model. Save the result as one web page that opens in any browser, or copy a short summary for a chat. File and folder names are left out unless you turn them on, and the folder's full path is never included.
+### Videos
+
+TidyAI works out what a folder holds: phone and camera clips, videos from chats, screen recordings, meetings, TV shows, films or lessons. It reads names and the details inside each file, so this is quick and needs no model. It then suggests what fits.
+
+- **Films:** sort by genre, release year or decade, and turn `The.Long.Night.2021.1080p.x264.mkv` into `The Long Night (2021).mkv`. Subtitles move along. Years and genres come from a list inside TidyAI, made from [Wikidata](https://www.wikidata.org), so no film name goes online.
+- **TV shows:** sort by show and season.
+- **Other videos:** sort by kind or month, and find identical copies and very short clips.
+- **With the vision model:** name, sort, describe and find videos by a few stills from each.
+- **Edited copies:** smaller, Full HD, MP4, without sound, only the sound, or without the location and camera details.
+
+Previews and copies use the video support of your system. AVI and WMV files are listed but can't be opened, and iPhone HEVC videos need the HEVC extension on some Windows PCs.
+
+<p align="center"><img src="docs/store/screenshot-6-films.png" alt="Videos: a folder of ten films with their genres, and suggestions to sort by genre and clean up names" width="820"></p>
+
+### Reports
+
+Reports looks through any folder and shows what takes up the space, how old the files are, the largest files and how much identical copies use. It only reads, and it needs no model. Save the result as one web page that opens in any browser, or copy a short summary for a chat. File and folder names are left out unless you turn them on, and the folder's full path is never included.
 
 <p align="center"><img src="docs/screenshots/report.png" alt="Folder report: 646 files, 10.5 GB, the main findings and a breakdown by type, with a Save to share button" width="820"></p>
 
-### 8. Images
+### Preview, apply, undo
 
-Images works on a folder of pictures. A small vision model on your computer can rename pictures by what they show, sort them by subject, find them by description, describe them or copy the text in them. Other tools need no AI model: sort by month, find look-alikes and blurry photos, resize, convert (also from iPhone HEIC on Windows and macOS), remove the location and camera details, turn, crop, and put pictures in one PDF. Edits are saved as copies, and your originals stay as they are.
+Each plan is shown in full before it runs. Untick any file you want to leave alone. When names clash, TidyAI adds a number or skips the file, whichever you choose. It never overwrites or deletes your files.
 
-<p align="center"><img src="docs/screenshots/images.png" alt="Images: a folder of photos with buttons to rename, sort, describe and copy text" width="820"></p>
+<p align="center"><img src="docs/store/screenshot-2-preview.png" alt="Preview of moving 33 files into 7 folders, with a checkbox for each file" width="820"></p>
 
-**Memories** appears in Images when a folder has photos of people. It looks for moments worth sharing, such as a trip, a special day or this week in past years. You can turn a moment, or up to 20 photos you select, into a collage, a framed photo or an animated video. There are four styles (classic, instant photos, film strip, scrapbook), shapes for WhatsApp Status, posts and wide screens, vintage colors, and room for a title and your own music. On Windows and macOS videos are MP4 files under 16 MB. Everything is made on your computer, only when you ask.
+After a run, every changed file is listed with its name and folder before and after, and a button that shows it in File Explorer or Finder. History keeps the same list for every run, with what you asked, what the model picked and each step. Any run can be undone from there. Undoing an edited copy moves that copy to the Recycle Bin or Trash.
 
-<p align="center"><img src="docs/screenshots/memories.png" alt="Memories: a preview of an animated collage next to choices for style, shape, colors and title" width="820"></p>
+<p align="center"><img src="docs/store/screenshot-8-changes.png" alt="Renamed 19 pictures: old and new names side by side, with Undo all changes and Show in folder buttons" width="820"></p>
 
-### 9. Videos
+## Privacy
 
-Videos works out what is in a folder: phone and camera clips, videos from chats, screen recordings, meetings, TV shows, films or lessons. It reads names and the details inside each file, so this is quick and needs no AI model. It then suggests what fits, such as sorting phone clips by month or episodes by show and season.
+TidyAI has no account, no ads and no telemetry of its own. It goes online only to download a model, after you ask for it. See the [privacy policy](PRIVACY.md) for everything it reads and stores.
 
-A folder of films opens in film mode: sort by genre, release year or decade, and turn `The.Long.Night.2021.1080p.x264.mkv` into `The Long Night (2021).mkv`. Subtitles move along. Years and genres come from a list of films inside TidyAI, made from [Wikidata](https://www.wikidata.org), so no film name goes online.
+## How it stays safe
 
-The vision model can name, sort, describe and find videos by a few stills from each. TidyAI can also save smaller, Full HD, MP4 or silent copies, only the sound, or a copy without the location and camera details. It uses the video support of your system: AVI and WMV files are listed but can't be opened, and iPhone HEVC videos need the HEVC extension on some Windows PCs.
-
-### 10. Settings
-
-Change the model, import a `.gguf` file, manage folders and clear history.
-
-<p align="center"><img src="docs/screenshots/settings.png" alt="Settings: allowed folders, privacy, AI model details and history" width="820"></p>
-
-## Why a harness?
+TidyAI is also an **agent harness** written in Rust: the code around the model that limits what it can propose, checks every step and makes the result reversible.
 
 Small local models make mistakes, and an agent with shell access can turn one mistake into lost files. TidyAI's design assumes the model will sometimes be wrong and puts the safety in ordinary, testable code instead of in the prompt.
 
@@ -125,11 +143,12 @@ request ─▶ local model ─▶ plan (JSON) ─▶ policy check ─▶ preview
                                                                                       └─▶ undo
 ```
 
-- **The model picks, Rust plans.** The model's reply is held to a JSON schema that can only name one of TidyAI's built-in actions (sort by type, group by month, photos by month, rename screenshots, rename documents by content, find duplicates, set installers aside, largest or oldest files). Rust code then builds the plan, which can only use three operations: `create_folder`, `move` and `rename`. There is no delete and no shell.
+- **The model picks, Rust plans.** For a folder, the model's reply is held to a JSON schema that can only name TidyAI's built-in actions. For pictures and videos it only describes what it sees. Rust code turns that into a plan of folders to create, files to move or rename, and new copies to save. There is no step that deletes a file, and the model has no shell.
 - **One policy gate.** Every step is checked against the folders you allowed, with symlinks resolved, and again just before it runs.
 - **Human approval.** Nothing runs until you've seen the full list of changes.
 - **Journal first.** Each operation is written to disk before it runs, so a run can be undone, even after a crash.
 - **No overwrites.** The executor refuses to replace an existing file.
+- **Risky files stay apart.** Documents and pictures are read in a separate process, so a broken file can't close the app.
 
 A plan looks like this:
 
@@ -145,29 +164,39 @@ A plan looks like this:
 
 ## Status
 
-| Part | Today | Still to do |
+| Part | Works today | Still to do |
 |---|---|---|
-| Model setup | ✅ Finds existing GGUF models (from other AI apps or anywhere on the drives), resumable download with SHA-256 check, picks a smaller model under 8 GB, checks memory and graphics card, keeps several models | |
-| Local model (`llm`, `advice`) | ✅ Starts llama-server, recommends what a folder needs, routes typed requests, all with schema-constrained output | Multi-step requests |
-| Skills (`skills`) | ✅ Work on all subfolders. Sort by type, group by month, photos by month, set installers aside, rename screenshots, rename documents by content, move duplicates aside, largest and oldest files | Bulk rename by pattern |
-| Safety rules (`policy`) | ✅ Allowed folders with symlinks resolved, system folders and `..` blocked, name checks, step limit, checked at preview and again at apply | |
-| Execution (`executor`) | ✅ Create, move and rename without overwriting | Moves across drives |
-| History and undo (`history`, `journal`) | ✅ Saved to disk per run with the request, model choice, plan and each step; undo from History, also after a crash or after the folder was removed from TidyAI | Remove empty folders on undo |
-| Folder reports (`report`) | ✅ Statistics for any folder, saved as a self-contained page, names hidden by default | PDF export |
-| Desktop UI | ✅ Welcome, folder picker, snapshot, preview, done, reports, history, settings, dark theme, drop a folder on the window | |
-| Windows | ✅ Installer and Microsoft Store package, both with "Open in TidyAI" in File Explorer | Signed installer |
+| Model setup | ✅ Finds existing GGUF models, resumable download with SHA-256 check, recommends a model for your memory and graphics card, keeps several | |
+| Folders | ✅ Recommendations and built-in actions across all subfolders, typed requests | Requests with several steps, bulk rename by pattern, scans on macOS and Linux |
+| Files | ✅ Six orders and four views | |
+| Images | ✅ AI tools, organizing, edited copies, PDF | Background removal, HEIC on Linux |
+| Memories | ✅ Collages, framed photos and videos in four styles | |
+| Videos | ✅ Film mode, TV shows, AI tools, edited copies | Previews of AVI and WMV |
+| Reports | ✅ Saved as a self-contained page, names hidden by default | PDF export |
+| Preview, history and undo | ✅ Saved to disk per run, undo also after a crash or after the folder was removed from TidyAI | Moves across drives, removing empty folders on undo |
+| Windows | ✅ Installer and Microsoft Store package, both with "Open in TidyAI" in File Explorer | Store release, signed installer |
+| macOS and Linux | ✅ Built and tested in CI | Published packages |
 
 ## Download
 
-Prebuilt installers will be published on the [Releases](https://github.com/umair13adil/tidyai/releases) page once the first version is ready.
+There is no public release yet. Installers will be on the [Releases](https://github.com/umair13adil/tidyai/releases) page, and a Microsoft Store version is being prepared.
 
-| Planned platform | Installer | GPU acceleration |
+| Planned platform | Package | GPU acceleration |
 |---|---|---|
-| Windows 10/11 | `.msi` / `.exe` | Vulkan (most integrated and dedicated GPUs) |
-| macOS 12+ (Apple Silicon & Intel) | `.dmg` | Metal |
+| Windows 10/11 | Microsoft Store, `.exe` | Vulkan (most integrated and dedicated GPUs) |
+| macOS (Apple Silicon) | `.dmg` | Metal |
 | Linux | `.AppImage` / `.deb` | Vulkan or CPU |
 
-On first launch TidyAI uses a model already on your computer if it finds one. Otherwise it checks your memory, processor, graphics card and free space, and recommends one of three models: Qwen3.5 2B (1.3 GB), **Qwen3 4B** (2.5 GB) or Qwen3 8B (5 GB). You can keep several and switch in Settings. After that it works fully offline.
+### AI models
+
+TidyAI uses a model you already have, or recommends one of these. You can keep several and switch in Settings. After the download it works offline.
+
+| Model | Download | Suggested memory | Used for |
+|---|---|---|---|
+| Qwen3.5 2B | 1.3 GB | 4 GB | Requests and recommendations |
+| **Qwen3 4B** | 2.5 GB | 8 GB | Requests and recommendations |
+| Qwen3 8B | 5 GB | 16 GB | Requests and recommendations |
+| Qwen3.5 2B with vision | up to 1.95 GB | 8 GB | The AI tools in Images and Videos |
 
 ## Build from source
 
@@ -205,42 +234,48 @@ Installers are written to `src-tauri/target/release/bundle/`.
 ## Project structure
 
 ```
-tidy/
+tidyai/
 ├── src/                    # Desktop UI (React + TypeScript, rendered by Tauri)
-│   ├── components/         # UI components: chat, plan preview, history
-│   └── lib/                # Typed wrappers around Tauri commands
+│   ├── screens/            # Home, Images, Memories, Videos, Reports, History, Settings
+│   ├── components/         # Shared UI: file browser, viewers, model picker, change list
+│   └── lib/                # Typed wrappers around Tauri commands, collage and video making
 ├── src-tauri/              # Rust core
 │   ├── src/
-│   │   ├── agent/          # Plan types and the request → plan → preview loop
-│   │   ├── llm/            # Client for the local llama-server sidecar + prompts
+│   │   ├── agent/          # Plan and step types
+│   │   ├── llm/            # Local llama-server sidecar and prompts
 │   │   ├── policy/         # Safety rules: allowed folders, blocked paths, limits
 │   │   ├── executor/       # Applies an approved plan step by step
-│   │   ├── journal/        # Records every action so it can be undone
+│   │   ├── journal/        # Records every step so it can be undone
+│   │   ├── pictures/       # Images: listing, edits, vision model, faces, moments
+│   │   ├── videos/         # Videos: file details, kinds, film list, private details
 │   │   ├── report/         # Read-only folder statistics and the shareable page
-│   │   ├── tools/          # Built-in tools: organize, rename, duplicates, summary
-│   │   ├── lib.rs          # Tauri app setup and commands
-│   │   └── main.rs         # Entry point
+│   │   ├── tools/          # Facts gathered from disk for the model and the UI
+│   │   ├── scan.rs         # Walks a folder and its subfolders
+│   │   ├── skills.rs       # The built-in folder actions
+│   │   └── advice.rs       # Recommendations, and checks on what the model says
 │   ├── engine/             # llama-server and its libraries (downloaded, not committed)
-│   ├── capabilities/       # Tauri permission files
-│   ├── icons/              # App icons (generated from assets/logo)
-│   └── tauri.conf.json
+│   ├── faces/              # Small face-finding model for Memories
+│   ├── explorer-menu/      # "Open in TidyAI" in File Explorer
+│   └── msix/               # Microsoft Store package
 ├── assets/logo/            # Logo, wordmark and social preview (SVG + PNG)
-├── docs/                   # Architecture, roadmap and setup guides
+├── docs/                   # Architecture, roadmap, setup guide and Store images
 ├── models/                 # Local model cache for development (not committed)
-├── scripts/                # Helper scripts (fetch llama-server, etc.)
-└── .github/                # CI workflow, issue and PR templates
+├── scripts/                # Fetch llama-server, build packages, film list
+└── .github/                # CI workflows, issue and PR templates
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit together.
 
 ## Roadmap
 
-- [x] v0.1: Organize a folder with preview and undo (macOS + Windows)
-- [x] v0.2: Rename documents by content, folder report
-- [x] v0.3: Duplicate and large-file finder
+- [x] Organize folders with preview and undo
+- [x] Rename documents by content, find duplicates, folder reports
+- [x] Model picker for 4 GB to 16 GB machines
+- [x] Images, Memories and Videos
+- [ ] Microsoft Store release
 - [ ] Linux packages
-- [x] v0.4: Model picker (smaller models for 4 GB machines, larger for 16 GB+)
 - [ ] Signed installers and auto-update
+- [ ] Translations
 
 Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -259,6 +294,9 @@ TidyAI works directly with your files, so safety matters. If you find a security
 - [llama.cpp](https://github.com/ggml-org/llama.cpp) for fast local inference
 - [Tauri](https://tauri.app) for the lightweight cross-platform shell
 - [Qwen](https://huggingface.co/Qwen) for the open model weights
+- [Mediabunny](https://github.com/Vanilagy/mediabunny) for reading and converting videos
+- [Wikidata](https://www.wikidata.org) for the film list
+- [PD12M](https://huggingface.co/datasets/Spawning/PD12M) for the public domain photos in the screenshots
 
 ## License
 
