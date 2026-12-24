@@ -1,12 +1,12 @@
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { ChangesCard, ShowFiles, useRun } from "../components/Changes";
 import { Icon, type IconName } from "../components/Icon";
 import { PictureViewer } from "../components/PictureViewer";
 import { Thumb } from "../components/Thumb";
 import { ProgressBar } from "../components/ui";
 import { WorkProgress } from "../components/WorkProgress";
-import { forgetThumbnails, pictures, useVision, type Action, type Listing, type Moment, type PictureFile, type PicturePreview, type Remembered } from "../lib/pictures";
-import { chooseFolder, countOf, describeDownload, errorText, formatBytes, percentOf, tidy, undoProblem } from "../lib/service";
+import { pictures, useVision, type Action, type Listing, type Moment, type PictureFile, type PicturePreview, type Remembered } from "../lib/pictures";
+import { chooseFolder, countOf, describeDownload, errorText, formatBytes, percentOf, tidy, useRefresh, type Refresh } from "../lib/service";
 import type { AllowedFolder, RunResult } from "../lib/types";
 import { ImagesPreview } from "./ImagesPreview";
 import { Memories } from "./Memories";
@@ -80,7 +80,7 @@ export function Images({ folders, startFolder, onFoldersChanged, onHistory }: Pr
   const [picked, setPicked] = useState<string | null>(null);
   const folder = folders.find((f) => f.path === (picked ?? startFolder))?.path ?? folders[0]?.path ?? null;
   const [view, setView] = useState<View>({ kind: "browse" });
-  const [scan, setScan] = useState(0);
+  const refresh = useRefresh();
 
   async function addFolder() {
     const path = await chooseFolder();
@@ -89,12 +89,6 @@ export function Images({ folders, startFolder, onFoldersChanged, onHistory }: Pr
     await onFoldersChanged();
     setPicked(path);
   }
-
-  const back = () => {
-    forgetThumbnails();
-    setScan((n) => n + 1);
-    setView({ kind: "browse" });
-  };
 
   if (!folder) return <NoFolder onAdd={addFolder} />;
   return (
@@ -105,7 +99,7 @@ export function Images({ folders, startFolder, onFoldersChanged, onHistory }: Pr
           key={folder}
           folder={folder}
           folders={folders}
-          scan={scan}
+          refresh={refresh}
           onFolder={setPicked}
           onAddFolder={addFolder}
           onPlan={(plan, action) => setView({ kind: "preview", plan, action })}
@@ -123,7 +117,7 @@ export function Images({ folders, startFolder, onFoldersChanged, onHistory }: Pr
           onApplied={(result) => setView({ kind: "done", result, action: view.action })}
         />
       )}
-      {view.kind === "done" && <Finished result={view.result} action={view.action} folder={folder} onBack={back} onHistory={onHistory} />}
+      {view.kind === "done" && <Finished result={view.result} action={view.action} folder={folder} onBack={() => setView({ kind: "browse" })} onHistory={onHistory} />}
     </>
   );
 }
@@ -163,15 +157,15 @@ function NoFolder({ onAdd }: { onAdd: () => Promise<void> }) {
 interface BrowseProps {
   folder: string;
   folders: AllowedFolder[];
-  /** Changes when files may have changed. */
-  scan: number;
+  /** Changes when files did. */
+  refresh: Refresh;
   onFolder: (path: string) => void;
   onAddFolder: () => Promise<void>;
   onPlan: (plan: PicturePreview, action: Action) => void;
   onMemories: (memories: Remember) => void;
 }
 
-function Browse({ folder, folders, scan, onFolder, onAddFolder, onPlan, onMemories }: BrowseProps) {
+function Browse({ folder, folders, refresh, onFolder, onAddFolder, onPlan, onMemories }: BrowseProps) {
   const vision = useVision();
   const [subfolders, setSubfolders] = useState(true);
   const [listing, setListing] = useState<Listing | null>(null);
@@ -191,7 +185,7 @@ function Browse({ folder, folders, scan, onFolder, onAddFolder, onPlan, onMemori
   const load = useCallback(async () => {
     const list = await pictures.list(folder, subfolders);
     const here = new Set(list.pictures.map((p) => p.path));
-    const still = (paths: Set<string>) => new Set([...paths].filter((p) => here.has(p)));
+    const still = (paths: Set<string>) => new Set([...paths].map((p) => refresh.moved.get(p) ?? p).filter((p) => here.has(p)));
     setListing(list);
     setSelected((s) => still(s));
     setFound((f) => {
@@ -199,11 +193,11 @@ function Browse({ folder, folders, scan, onFolder, onAddFolder, onPlan, onMemori
       return f && paths && paths.size > 0 ? { ...f, paths } : null;
     });
     setSeen(await pictures.seen());
-  }, [folder, subfolders]);
+  }, [folder, subfolders, refresh]);
 
   useEffect(() => {
     load().catch((err) => setError(errorText(err)));
-  }, [load, scan]);
+  }, [load]);
 
   // A quick check on this computer. Without photos of people there is nothing to offer.
   useEffect(() => {
@@ -223,7 +217,7 @@ function Browse({ folder, folders, scan, onFolder, onAddFolder, onPlan, onMemori
     return () => {
       live = false;
     };
-  }, [folder, subfolders, scan, offered]);
+  }, [folder, subfolders, refresh, offered]);
 
   const visible = useMemo(() => (listing?.pictures ?? []).filter((p) => !found || found.paths.has(p.path)), [listing, found]);
   // The selection wins, then the search result, then everything.
@@ -620,27 +614,11 @@ interface FinishedProps {
 }
 
 function Finished({ result, action, folder, onBack, onHistory }: FinishedProps) {
-  const [undone, setUndone] = useState(false);
-  const [undoing, setUndoing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { run, undone, undoing, error, undo } = useRun(result.runId);
   const copies = makesCopies(action);
   const bin = isMac ? "Trash" : "Recycle Bin";
   const n = countOf(result.moved, action.kind === "edit" || !copies ? "picture" : "file");
   const did = action.kind === "edit" ? `Saved copies of ${n}` : copies ? `Saved ${n}` : action.kind.startsWith("rename") ? `Renamed ${n}` : `Moved ${n}`;
-
-  async function undo() {
-    setUndoing(true);
-    setError(null);
-    try {
-      const problem = undoProblem(await tidy.undoRun(result.runId));
-      if (problem) setError(problem);
-      else setUndone(true);
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setUndoing(false);
-    }
-  }
 
   return (
     <main className="main">
@@ -654,7 +632,7 @@ function Finished({ result, action, folder, onBack, onHistory }: FinishedProps) 
         {!undone && copies && <p className="muted">They are in “TidyAI copies” inside {result.folderName}. Your originals didn’t change.</p>}
         {!undone && result.skippedInUse > 0 && (
           <p className="muted">
-            {countOf(result.skippedInUse, "picture")} {result.skippedInUse === 1 ? "was" : "were"} skipped. History shows why.
+            {countOf(result.skippedInUse, "picture")} {result.skippedInUse === 1 ? "was" : "were"} skipped. The list below shows why.
           </p>
         )}
         {error && (
@@ -669,27 +647,16 @@ function Finished({ result, action, folder, onBack, onHistory }: FinishedProps) 
               {undoing ? "Undoing…" : "Undo all changes"}
             </button>
           )}
+          <ShowFiles run={run} folder={folder} />
           <button type="button" className="btn btn-lg btn-primary" onClick={onBack} disabled={undoing}>
             Back to pictures
           </button>
         </div>
-        <div className="row" style={{ gap: 24 }}>
-          <button
-            type="button"
-            className="link-btn"
-            onClick={() => {
-              const inside = copies && !undone && result.moved > 0;
-              const sep = folder.includes("\\") ? "\\" : "/";
-              revealItemInDir(inside ? `${folder.replace(/[\\/]$/, "")}${sep}TidyAI copies` : folder).catch(() => {});
-            }}
-          >
-            Open folder
-          </button>
-          <button type="button" className="link-btn" onClick={onHistory}>
-            View in History
-          </button>
-        </div>
+        <button type="button" className="link-btn" onClick={onHistory}>
+          View in History
+        </button>
       </section>
+      <ChangesCard run={run} />
     </main>
   );
 }

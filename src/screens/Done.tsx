@@ -1,9 +1,9 @@
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef, useState } from "react";
+import { ChangesCard, ShowFiles, useRun } from "../components/Changes";
 import { Icon } from "../components/Icon";
 import { WorkProgress } from "../components/WorkProgress";
 import { RequestBox, SuggestionLists } from "../components/ui";
-import { countOf, errorText, tidy, undoProblem } from "../lib/service";
+import { countOf, errorText, tidy } from "../lib/service";
 import type { PlanPreview, RunResult, Suggestion } from "../lib/types";
 
 interface Props {
@@ -12,14 +12,14 @@ interface Props {
   renamed: boolean;
   folder: string;
   onPreview: (plan: PlanPreview) => void;
+  onBack: () => void;
   onHistory: () => void;
 }
 
 /** The end of a run. Undo stays right here, and every run is also in History. */
-export function Done({ result, renamed, folder, onPreview, onHistory }: Props) {
-  const [undone, setUndone] = useState(false);
+export function Done({ result, renamed, folder, onPreview, onBack, onHistory }: Props) {
+  const { run, undone, undoing, error: undoError, undo } = useRun(result.runId);
   const [busy, setBusy] = useState(false);
-  const [undoing, setUndoing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [more, setMore] = useState<Suggestion[]>([]);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -33,20 +33,6 @@ export function Done({ result, renamed, folder, onPreview, onHistory }: Props) {
       .then(setMore)
       .catch(() => setMore([]));
   }, [folder, undone]);
-
-  async function undo() {
-    setUndoing(true);
-    setError(null);
-    try {
-      const problem = undoProblem(await tidy.undoRun(result.runId));
-      if (problem) setError(problem);
-      else setUndone(true);
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setUndoing(false);
-    }
-  }
 
   async function preview(s: Suggestion) {
     setError(null);
@@ -74,29 +60,31 @@ export function Done({ result, renamed, folder, onPreview, onHistory }: Props) {
         </h1>
         {!undone && result.skippedInUse > 0 && (
           <p className="muted">
-            {countOf(result.skippedInUse, "file")} couldn’t be changed and {result.skippedInUse === 1 ? "was" : "were"} left as {result.skippedInUse === 1 ? "it was" : "they were"}. History shows why.
+            {countOf(result.skippedInUse, "file")} couldn’t be changed and {result.skippedInUse === 1 ? "was" : "were"} left as {result.skippedInUse === 1 ? "it was" : "they were"}. The list below shows why.
           </p>
         )}
-        {error && (
+        {(undoError ?? error) && (
           <p className="error-text" role="alert">
-            {error}
+            {undoError ?? error}
           </p>
         )}
-        {!undone && (
-          <button type="button" className="btn btn-lg btn-undo" onClick={undo} disabled={undoing}>
-            <Icon name="undo" />
-            {undoing ? "Undoing…" : "Undo all changes"}
-          </button>
-        )}
-        <div className="row" style={{ gap: 24 }}>
-          <button type="button" className="link-btn" onClick={() => revealItemInDir(folder).catch(() => {})}>
-            Open {result.folderName}
-          </button>
-          <button type="button" className="link-btn" onClick={onHistory}>
-            View in History
+        <div className="row" style={{ flexWrap: "wrap", justifyContent: "center" }}>
+          {!undone && (
+            <button type="button" className="btn btn-lg btn-undo" onClick={undo} disabled={undoing}>
+              <Icon name="undo" />
+              {undoing ? "Undoing…" : "Undo all changes"}
+            </button>
+          )}
+          <ShowFiles run={run} folder={folder} />
+          <button type="button" className="btn btn-lg btn-primary" onClick={onBack} disabled={undoing}>
+            Back to {result.folderName}
           </button>
         </div>
+        <button type="button" className="link-btn" onClick={onHistory}>
+          View in History
+        </button>
       </section>
+      <ChangesCard run={run} />
 
       {more.length > 0 && (
         <section className="stack" style={{ gap: 10 }} aria-labelledby="more-title">

@@ -5,7 +5,7 @@ use crate::{
     ai::{self, Ai},
     content,
     files::{self, FilesState},
-    history::{self, RunMeta, RunResult, RunStatus, RunView, Store, UndoResult, trace},
+    history::{self, RunChanges, RunMeta, RunResult, RunStatus, Store, UndoResult, trace},
     llm,
     memory::Memory,
     naming::{self, Facts, Style},
@@ -984,11 +984,17 @@ pub fn stop_run(state: State<'_, AppState>) {
     state.stop_run.store(true, Ordering::Relaxed);
 }
 
-#[tauri::command]
-pub async fn undo_run(state: State<'_, AppState>, run_id: String) -> CmdResult<UndoResult> {
-    if run_id.contains(['/', '\\']) || run_id.contains("..") {
+/// An id becomes the name of a folder.
+fn check_run_id(id: &str) -> CmdResult<()> {
+    if id.contains(['/', '\\']) || id.contains("..") {
         return Err("Unknown run.".into());
     }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn undo_run(state: State<'_, AppState>, run_id: String) -> CmdResult<UndoResult> {
+    check_run_id(&run_id)?;
     let journal = state.paths.journal.clone();
     let changing = state.changing.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -1001,9 +1007,23 @@ pub async fn undo_run(state: State<'_, AppState>, run_id: String) -> CmdResult<U
 }
 
 #[tauri::command]
-pub async fn history(state: State<'_, AppState>) -> CmdResult<Vec<RunView>> {
+pub async fn history(state: State<'_, AppState>) -> CmdResult<Vec<RunMeta>> {
     let journal = state.paths.journal.clone();
-    tauri::async_runtime::spawn_blocking(move || Store::new(journal).list(50))
+    tauri::async_runtime::spawn_blocking(move || Store::new(journal).list())
+        .await
+        .map_err(err)?
+        .map_err(err)
+}
+
+/// More than this is too long to look through.
+const MAX_CHANGES: usize = 2000;
+
+/// Each file a run changed, with where it was and where it is now.
+#[tauri::command]
+pub async fn run_changes(state: State<'_, AppState>, run_id: String) -> CmdResult<RunChanges> {
+    check_run_id(&run_id)?;
+    let journal = state.paths.journal.clone();
+    tauri::async_runtime::spawn_blocking(move || Store::new(journal).changes(&run_id, MAX_CHANGES))
         .await
         .map_err(err)?
         .map_err(err)

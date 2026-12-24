@@ -1,19 +1,19 @@
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { ChangesCard, ShowFiles, useRun } from "../components/Changes";
 import { Icon, type IconName } from "../components/Icon";
 import { Thumb } from "../components/Thumb";
 import { ProgressBar } from "../components/ui";
 import { VideoViewer } from "../components/VideoViewer";
 import { WorkProgress } from "../components/WorkProgress";
-import { forgetThumbnails, useVision, type PicturePreview } from "../lib/pictures";
-import { chooseFolder, countOf, errorText, formatBytes, tidy, undoProblem } from "../lib/service";
+import { useVision, type PicturePreview } from "../lib/pictures";
+import { chooseFolder, countOf, errorText, formatBytes, tidy, useRefresh, type Refresh } from "../lib/service";
 import type { AllowedFolder, RunResult } from "../lib/types";
 import { length, makeCopies, makes, needsLook, videos, type Action, type Kind, type Listing, type Make, type MadeResult, type VideoFile } from "../lib/videos";
 import { GetVision } from "./Images";
 import { ImagesPreview } from "./ImagesPreview";
 
 interface Finish {
-  result: RunResult | null;
+  result: RunResult;
   /** "Saved 3 videos" */
   did: string;
   copies: boolean;
@@ -78,7 +78,7 @@ export function Videos({ folders, startFolder, onFoldersChanged, onHistory }: Pr
   const [picked, setPicked] = useState<string | null>(null);
   const folder = folders.find((f) => f.path === (picked ?? startFolder))?.path ?? folders[0]?.path ?? null;
   const [view, setView] = useState<View>({ kind: "browse" });
-  const [scan, setScan] = useState(0);
+  const refresh = useRefresh();
   const [error, setError] = useState<string | null>(null);
 
   async function addFolder() {
@@ -92,12 +92,6 @@ export function Videos({ folders, startFolder, onFoldersChanged, onHistory }: Pr
       setError(errorText(err));
     }
   }
-
-  const back = () => {
-    forgetThumbnails();
-    setScan((n) => n + 1);
-    setView({ kind: "browse" });
-  };
 
   if (!folder) {
     return (
@@ -129,7 +123,7 @@ export function Videos({ folders, startFolder, onFoldersChanged, onHistory }: Pr
           key={folder}
           folder={folder}
           folders={folders}
-          scan={scan}
+          refresh={refresh}
           addError={error}
           onFolder={setPicked}
           onAddFolder={() => void addFolder()}
@@ -154,7 +148,7 @@ export function Videos({ folders, startFolder, onFoldersChanged, onHistory }: Pr
           }
         />
       )}
-      {view.kind === "done" && <Finished finish={view} folder={folder} onBack={back} onHistory={onHistory} />}
+      {view.kind === "done" && <Finished finish={view} folder={folder} onBack={() => setView({ kind: "browse" })} onHistory={onHistory} />}
     </>
   );
 }
@@ -162,8 +156,8 @@ export function Videos({ folders, startFolder, onFoldersChanged, onHistory }: Pr
 interface BrowseProps {
   folder: string;
   folders: AllowedFolder[];
-  /** Changes when files may have changed. */
-  scan: number;
+  /** Changes when files did. */
+  refresh: Refresh;
   addError: string | null;
   onFolder: (path: string) => void;
   onAddFolder: () => void;
@@ -178,7 +172,7 @@ interface Job {
   percent: number | null;
 }
 
-function Browse({ folder, folders, scan, addError, onFolder, onAddFolder, onPlan, onMade }: BrowseProps) {
+function Browse({ folder, folders, refresh, addError, onFolder, onAddFolder, onPlan, onMade }: BrowseProps) {
   const vision = useVision();
   const ready = vision.status?.ready ?? false;
   const [subfolders, setSubfolders] = useState(true);
@@ -201,18 +195,19 @@ function Browse({ folder, folders, scan, addError, onFolder, onAddFolder, onPlan
     const list = await videos.list(folder, subfolders, ready);
     const here = new Set(list.videos.map((v) => v.path));
     setListing(list);
-    setSelected((s) => new Set([...s].filter((p) => here.has(p))));
+    const still = (paths: Iterable<string>) => new Set([...paths].map((p) => refresh.moved.get(p) ?? p).filter((p) => here.has(p)));
+    setSelected((s) => still(s));
     setFound((f) => {
-      const paths = new Set([...(f?.paths ?? [])].filter((p) => here.has(p)));
+      const paths = still(f?.paths ?? []);
       return f && paths.size > 0 ? { ...f, paths } : null;
     });
     setKind((k) => (list.groups.some((g) => g.kind === k) ? k : null));
     setSeen(await videos.seen());
-  }, [folder, subfolders, ready]);
+  }, [folder, subfolders, ready, refresh]);
 
   useEffect(() => {
     load().catch((err) => setError(errorText(err)));
-  }, [load, scan]);
+  }, [load]);
 
   // Leaving the folder or the app stops what is running.
   useEffect(() => () => stop.current?.abort(), []);
@@ -643,25 +638,8 @@ function Tile({ video: v, selected, onToggle, onOpen }: { video: VideoFile; sele
 
 function Finished({ finish, folder, onBack, onHistory }: { finish: Finish; folder: string; onBack: () => void; onHistory: () => void }) {
   const { result, did, copies, skipped } = finish;
-  const [undone, setUndone] = useState(false);
-  const [undoing, setUndoing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function undo() {
-    setUndoing(true);
-    setError(null);
-    try {
-      const problem = undoProblem(await tidy.undoRun(result!.runId));
-      if (problem) setError(problem);
-      else setUndone(true);
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setUndoing(false);
-    }
-  }
-
-  const inUse = result?.skippedInUse ?? 0;
+  const { run, undone, undoing, error, undo } = useRun(result.runId);
+  const inUse = result.skippedInUse;
   return (
     <main className="main">
       <section className="card done-card">
@@ -671,10 +649,10 @@ function Finished({ finish, folder, onBack, onHistory }: { finish: Finish; folde
         <h1 className="h1" style={{ fontSize: 28 }} role="status">
           {undone ? (copies ? `Undone. The new files are in the ${isMac ? "Trash" : "Recycle Bin"}.` : "Undone. Videos are back where they were.") : did}
         </h1>
-        {!undone && copies && <p className="muted">They are in “TidyAI copies” inside {result?.folderName}. Your originals didn’t change.</p>}
+        {!undone && copies && <p className="muted">They are in “TidyAI copies” inside {result.folderName}. Your originals didn’t change.</p>}
         {!undone && inUse > 0 && (
           <p className="muted">
-            {countOf(inUse, "file")} {inUse === 1 ? "was" : "were"} skipped. History shows why.
+            {countOf(inUse, "file")} {inUse === 1 ? "was" : "were"} skipped. The list below shows why.
           </p>
         )}
         {!undone && skipped.length > 0 && (
@@ -693,32 +671,22 @@ function Finished({ finish, folder, onBack, onHistory }: { finish: Finish; folde
           </p>
         )}
         <div className="row" style={{ flexWrap: "wrap", justifyContent: "center" }}>
-          {!undone && result && result.moved > 0 && (
+          {!undone && result.moved > 0 && (
             <button type="button" className="btn btn-lg btn-undo" onClick={undo} disabled={undoing}>
               <Icon name="undo" />
               {undoing ? "Undoing…" : "Undo all changes"}
             </button>
           )}
+          <ShowFiles run={run} folder={folder} />
           <button type="button" className="btn btn-lg btn-primary" onClick={onBack} disabled={undoing}>
             Back to videos
           </button>
         </div>
-        <div className="row" style={{ gap: 24 }}>
-          <button
-            type="button"
-            className="link-btn"
-            onClick={() => {
-              const sep = folder.includes("\\") ? "\\" : "/";
-              revealItemInDir(copies && !undone ? `${folder.replace(/[\\/]$/, "")}${sep}TidyAI copies` : folder).catch(() => {});
-            }}
-          >
-            Open folder
-          </button>
-          <button type="button" className="link-btn" onClick={onHistory}>
-            View in History
-          </button>
-        </div>
+        <button type="button" className="link-btn" onClick={onHistory}>
+          View in History
+        </button>
       </section>
+      <ChangesCard run={run} />
     </main>
   );
 }

@@ -18,7 +18,7 @@ TidyAI has three parts that run on the user's machine:
 4. **Validate.** `policy` checks every step: the path is inside an allowed folder, it isn't a system location, there's no delete, and the step count is within limits. Invalid plans are rejected and the model may retry.
 5. **Preview.** `agent` expands the plan into concrete operations (e.g. *move `a.pdf` → `Documents/a.pdf`*) and the UI shows them.
 6. **Approve.** Nothing happens until the user approves.
-7. **Execute and journal.** `executor` checks each operation against `policy` again, then runs it, and `journal` records it first, so the whole run can be undone.
+7. **Execute and journal.** `executor` checks each operation against `policy` again, then runs it, and `journal` records it first, so the whole run can be undone. `run_changes` reads the journal back, so the window lists each file before and after. Every apply, save and undo goes through `filesChanged` in `src/lib/service.ts`, which makes screens that stay open list their files again.
 
 ## Recommendations
 

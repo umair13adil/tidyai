@@ -1,6 +1,6 @@
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef, useState } from "react";
 import { still } from "../lib/media";
+import { showFiles, showLabel } from "../lib/reveal";
 import { errorText, formatBytes } from "../lib/service";
 import { length, type VideoFile } from "../lib/videos";
 import { Icon } from "./Icon";
@@ -19,6 +19,7 @@ export function VideoViewer({ video: v, onClose, onPrevious, onNext }: Props) {
   const [place, setPlace] = useState(0.1);
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showError, setShowError] = useState<string | null>(null);
 
   useEffect(() => dialog.current?.showModal(), []);
 
@@ -83,13 +84,13 @@ export function VideoViewer({ video: v, onClose, onPrevious, onNext }: Props) {
           </p>
         )}
         {v.look && <p>{v.look.description}</p>}
-        {error && (
+        {(showError ?? error) && (
           <p className="error-text" role="alert">
-            {error}
+            {showError ?? error}
           </p>
         )}
-        <button type="button" className="link-btn" style={{ alignSelf: "flex-start" }} onClick={() => revealItemInDir(v.path).catch(() => {})}>
-          Show in folder
+        <button type="button" className="link-btn" style={{ alignSelf: "flex-start" }} onClick={() => showFiles([v.path]).catch((err) => setShowError(errorText(err)))}>
+          {showLabel}
         </button>
       </div>
     </dialog>

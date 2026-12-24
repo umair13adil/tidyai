@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { ChangeList, useRun } from "../components/Changes";
 import { Icon } from "../components/Icon";
 import { suggestionIcons } from "../components/ui";
 import { countOf, errorText, tidy, undoProblem } from "../lib/service";
-import type { HistoryRun, HistoryStep } from "../lib/types";
+import type { HistoryRun } from "../lib/types";
 
 function startOfToday(): number {
   const d = new Date();
@@ -118,13 +119,6 @@ export function History() {
   );
 }
 
-const stepNote: Record<HistoryStep["state"], string | null> = {
-  pending: "not done",
-  done: null,
-  skipped: "skipped",
-  undone: "undone",
-};
-
 interface RowProps {
   run: HistoryRun;
   today: number;
@@ -176,25 +170,16 @@ function RunRow({ run, today, expanded, onToggle, onUndo, undoing }: RowProps) {
               ))}
             </ol>
           )}
-          {run.steps.length > 0 && (
-            <div className="steps" aria-label="Steps">
-              {run.steps.map((s, i) => (
-                <div key={i} className={`step ${s.state}`}>
-                  <span className="op">{s.op}</span>
-                  <span className="spacer">{s.detail}</span>
-                  {stepNote[s.state] && <span className="step-state">{stepNote[s.state]}</span>}
-                  {s.error && <span className="small warn">{s.error}</span>}
-                </div>
-              ))}
-              {run.totalSteps > run.steps.length && (
-                <div className="small" style={{ paddingTop: 6 }}>
-                  and {(run.totalSteps - run.steps.length).toLocaleString()} more steps
-                </div>
-              )}
-            </div>
-          )}
+          <RunFiles id={run.id} />
         </div>
       )}
     </article>
   );
+}
+
+/** The files are read only once a run is open, because a run can have thousands. */
+function RunFiles({ id }: { id: string }) {
+  const { run, error } = useRun(id);
+  if (error) return <p className="error-text">{error}</p>;
+  return run && <ChangeList run={run} />;
 }

@@ -8,7 +8,10 @@
 //!   and as `done`, `skipped` or `undone` after, so a crash mid-run still leaves
 //!   enough on disk to undo what was done.
 
-use crate::{agent::Step, executor, journal, policy::Policy, skills::Skill};
+use crate::{
+    agent::Step, executor, journal, pictures::plan::is_picture, policy::Policy,
+    report::is_online_only, skills::Skill, videos::list::is_video,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -74,24 +77,39 @@ struct StepLine {
     error: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StepView {
-    pub op: &'static str,
-    pub detail: String,
-    pub state: StepState,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeKind {
+    Move,
+    Rename,
+    /// A file that wasn't there before.
+    New,
 }
 
-/// A run as History shows it.
+/// One file of a run, before and after.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RunView {
-    #[serde(flatten)]
-    pub meta: RunMeta,
-    pub steps: Vec<StepView>,
-    pub total_steps: usize,
+pub struct Change {
+    pub kind: ChangeKind,
+    /// Where the file was. For a new file, what it was made from, if that is one file.
+    pub from: Option<PathBuf>,
+    pub to: PathBuf,
+    pub state: StepState,
+    pub error: Option<String>,
+    /// Where the file is now. None if it isn't there anymore.
+    pub now: Option<PathBuf>,
+    /// It can be shown as a small picture without downloading it.
+    pub thumb: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunChanges {
+    pub folder: PathBuf,
+    pub undone: bool,
+    /// The first changes, in the order they were made. New folders are left out.
+    pub changes: Vec<Change>,
+    pub total: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -474,32 +492,36 @@ impl Store {
         Ok(())
     }
 
-    /// All runs, newest first, each with up to `step_limit` steps.
-    pub fn list(&self, step_limit: usize) -> io::Result<Vec<RunView>> {
-        let mut runs = Vec::new();
+    /// All runs, newest first.
+    pub fn list(&self) -> io::Result<Vec<RunMeta>> {
         let entries = match fs::read_dir(&self.root) {
             Ok(e) => e,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(runs),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(e),
         };
-        for entry in entries.flatten() {
-            let id = entry.file_name().to_string_lossy().to_string();
-            let Ok(meta) = self.read_meta(&id) else {
-                continue;
-            };
-            let steps = self.steps(&id).unwrap_or_default();
-            runs.push(RunView {
-                total_steps: steps.len(),
-                steps: steps
-                    .iter()
-                    .take(step_limit)
-                    .map(|(step, state, error)| view(step, *state, error.clone(), &meta.folder))
-                    .collect(),
-                meta,
-            });
-        }
-        runs.sort_by_key(|b| std::cmp::Reverse(b.meta.started_at));
+        let mut runs: Vec<RunMeta> = entries
+            .flatten()
+            .filter_map(|e| self.read_meta(&e.file_name().to_string_lossy()).ok())
+            .collect();
+        runs.sort_by_key(|m| std::cmp::Reverse(m.started_at));
         Ok(runs)
+    }
+
+    /// What a run did to each file, up to `limit` files.
+    pub fn changes(&self, id: &str, limit: usize) -> io::Result<RunChanges> {
+        let meta = self.read_meta(id)?;
+        let mut steps = self.steps(id)?;
+        steps.retain(|(step, ..)| !matches!(step, Step::CreateFolder { .. }));
+        Ok(RunChanges {
+            folder: meta.folder,
+            undone: meta.status == RunStatus::Undone,
+            total: steps.len(),
+            changes: steps
+                .into_iter()
+                .take(limit)
+                .map(|(step, state, error)| change(step, state, error))
+                .collect(),
+        })
     }
 
     pub fn clear(&self) -> io::Result<()> {
@@ -528,34 +550,41 @@ impl Store {
     }
 }
 
-fn rel(path: &Path, root: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/")
-}
-
-fn view(step: &Step, state: StepState, error: Option<String>, root: &Path) -> StepView {
-    let (op, detail) = match step {
-        Step::CreateFolder { path } => ("create folder", format!("{}/", rel(path, root))),
-        Step::Move { from, to } => ("move", format!("{} → {}", rel(from, root), rel(to, root))),
-        Step::Rename { path, new_name } => ("rename", format!("{} → {new_name}", rel(path, root))),
-        Step::SaveCopy { from, to, .. } | Step::CleanVideo { from, to } => (
-            "save copy",
-            format!("{} → {}", rel(from, root), rel(to, root)),
-        ),
-        Step::SavePdf { pages, to } => (
-            "save PDF",
-            format!("{} pictures → {}", pages.len(), rel(to, root)),
-        ),
-        Step::SaveText { to, .. } => ("save text", rel(to, root)),
-        Step::SaveMade { to, .. } => ("save file", rel(to, root)),
+fn change(step: Step, state: StepState, error: Option<String>) -> Change {
+    let (kind, from, to) = match step {
+        Step::Move { from, to } => (ChangeKind::Move, Some(from), to),
+        Step::Rename { path, new_name } => {
+            let to = path.with_file_name(new_name);
+            (ChangeKind::Rename, Some(path), to)
+        }
+        Step::SaveCopy { from, to, .. } | Step::CleanVideo { from, to } => {
+            (ChangeKind::New, Some(from), to)
+        }
+        Step::CreateFolder { path: to }
+        | Step::SavePdf { to, .. }
+        | Step::SaveText { to, .. }
+        | Step::SaveMade { to, .. } => (ChangeKind::New, None, to),
     };
-    StepView {
-        op,
-        detail,
+    let place = match state {
+        StepState::Done => Some(&to),
+        // A copy that wasn't made or was undone leaves only the original, which
+        // isn't what this change is about.
+        _ if kind == ChangeKind::New => None,
+        _ => from.as_ref(),
+    };
+    let found = place.and_then(|p| Some((p.clone(), p.symlink_metadata().ok()?)));
+    let thumb = found.as_ref().is_some_and(|(path, meta)| {
+        let name = path.to_string_lossy();
+        (is_picture(&name) || is_video(&name)) && !is_online_only(meta)
+    });
+    Change {
+        kind,
+        now: found.map(|(path, _)| path),
+        from,
+        to,
         state,
         error,
+        thumb,
     }
 }
 
@@ -620,21 +649,27 @@ mod tests {
 
         // A fresh store reads everything back from disk.
         let store = Store::new(base.join("journal"));
-        let runs = store.list(10).unwrap();
+        let runs = store.list().unwrap();
         assert_eq!(runs.len(), 1);
-        assert_eq!(runs[0].total_steps, 4);
-        assert_eq!(runs[0].steps[1].detail, "a.pdf → PDFs/a.pdf");
-        assert_eq!(runs[0].steps[2].state, StepState::Skipped);
-        assert_eq!(runs[0].meta.request.as_deref(), Some("sort my files"));
-        assert_eq!(runs[0].meta.trace.last().unwrap().label, "Applied");
+        assert_eq!(runs[0].request.as_deref(), Some("sort my files"));
+        assert_eq!(runs[0].trace.last().unwrap().label, "Applied");
+        // The new folder isn't a change to a file.
+        let done = store.changes(&result.run_id, 2).unwrap();
+        assert_eq!((done.total, done.changes.len(), done.undone), (3, 2, false));
+        let a = &done.changes[0];
+        assert_eq!(a.from.as_deref(), Some(&*folder.join("a.pdf")));
+        assert_eq!(a.now.as_deref(), Some(&*folder.join("PDFs").join("a.pdf")));
+        assert_eq!(done.changes[1].state, StepState::Skipped);
+        assert_eq!(done.changes[1].now, None);
 
         assert_eq!(store.undo(&result.run_id).unwrap().restored, 2);
         let a_back = fs::read(folder.join("a.pdf")).unwrap();
-        let runs = store.list(10).unwrap();
+        let after = store.changes(&result.run_id, 10).unwrap();
         fs::remove_dir_all(&base).unwrap();
         assert_eq!(a_back, b"a");
-        assert_eq!(runs[0].meta.status, RunStatus::Undone);
-        assert_eq!(runs[0].steps[1].state, StepState::Undone);
+        assert!(after.undone);
+        assert_eq!(after.changes[0].state, StepState::Undone);
+        assert_eq!(after.changes[0].now, after.changes[0].from);
     }
 
     /// A folder with one sorted PDF, and the run that sorted it.
@@ -675,6 +710,24 @@ mod tests {
     }
 
     #[test]
+    fn changes_tell_renamed_files_from_new_ones() {
+        let photo = PathBuf::from("/x/IMG_1.jpg");
+        let rename = Step::Rename {
+            path: photo.clone(),
+            new_name: "Two dogs.jpg".into(),
+        };
+        let c = change(rename, StepState::Done, None);
+        assert_eq!(c.kind, ChangeKind::Rename);
+        assert_eq!(c.to, Path::new("/x/Two dogs.jpg"));
+        let clean = Step::CleanVideo {
+            from: "/x/a.mp4".into(),
+            to: "/x/TidyAI copies/a.mp4".into(),
+        };
+        let c = change(clean, StepState::Undone, None);
+        assert_eq!((c.kind, c.now), (ChangeKind::New, None));
+    }
+
+    #[test]
     fn a_stopped_run_can_be_undone() {
         let (base, folder, store, id) = sorted("stop");
         store.undo(&id).unwrap();
@@ -704,12 +757,12 @@ mod tests {
         m.started_at = now() - 89 * 86_400;
         store.write_meta(&m).unwrap();
         store.prune(0).unwrap();
-        let all = store.list(1).unwrap().len();
+        let all = store.list().unwrap().len();
         store.prune(90).unwrap();
-        let left = store.list(1).unwrap();
+        let left = store.list().unwrap();
         fs::remove_dir_all(&base).unwrap();
         assert_eq!((all, left.len()), (2, 1));
-        assert_eq!(left[0].meta.id, "run-new");
+        assert_eq!(left[0].id, "run-new");
     }
 
     #[test]
@@ -719,7 +772,7 @@ mod tests {
         fs::write(folder.join("a.pdf"), b"new").unwrap();
         let first = store.undo(&id).unwrap();
         let status = store.read_meta(&id).unwrap().status;
-        let error = store.list(9).unwrap()[0].steps[1].error.clone();
+        let error = store.changes(&id, 9).unwrap().changes[0].error.clone();
         fs::remove_file(folder.join("a.pdf")).unwrap();
         let second = store.undo(&id).unwrap();
         let content = fs::read(folder.join("a.pdf"));

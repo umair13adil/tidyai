@@ -81,6 +81,8 @@ Each plan is shown in full before it runs. Untick any file you want to leave alo
 
 Every request and run is saved on your computer: what you asked, which action the model picked, the plan, your approval and each file step. Any run can be undone from here.
 
+After a run, and in History, every changed file is listed with its name and folder before and after, and a button that shows it in File Explorer or Finder.
+
 <p align="center"><img src="docs/screenshots/history.png" alt="History: a rename run expanded to show its trace and each rename step, plus an undone sort and a read-only search" width="820"></p>
 
 ### 7. Report on any folder, and share it

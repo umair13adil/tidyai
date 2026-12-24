@@ -187,6 +187,7 @@ export default function App() {
         renamed={home.renamed}
         folder={folder}
         onPreview={(plan) => setHome({ kind: "preview", plan })}
+        onBack={() => setHome({ kind: "snapshot" })}
         onHistory={() => setSection("history")}
       />
     );

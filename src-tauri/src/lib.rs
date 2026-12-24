@@ -176,6 +176,7 @@ pub fn run() {
             app::apply_plan,
             app::stop_run,
             app::undo_run,
+            app::run_changes,
             app::history,
             app::settings,
             app::remove_folder,

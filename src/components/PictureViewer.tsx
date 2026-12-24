@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { pictures, thumbnail, type PictureDetails, type PictureFile } from "../lib/pictures";
+import { showFiles, showLabel } from "../lib/reveal";
 import { errorText, formatBytes } from "../lib/service";
 import { Icon } from "./Icon";
 
@@ -151,6 +152,9 @@ export function PictureViewer({ picture, canAsk, onClose, onPrevious, onNext }: 
             {error}
           </p>
         )}
+        <button type="button" className="link-btn" style={{ alignSelf: "flex-start" }} onClick={() => showFiles([picture.path]).catch((err) => setError(errorText(err)))}>
+          {showLabel}
+        </button>
       </div>
     </dialog>
   );
