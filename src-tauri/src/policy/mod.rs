@@ -5,7 +5,10 @@
 //! Paths are checked twice: as written, and after resolving symlinks, so a link
 //! inside an allowed folder cannot be used to reach a location outside it.
 
-use crate::agent::{Plan, Step};
+use crate::{
+    agent::{Plan, Step},
+    empty,
+};
 use std::{
     io,
     path::{Component, Path, PathBuf},
@@ -19,6 +22,7 @@ pub enum PolicyError {
     OutsideAllowedFolders(PathBuf),
     Unresolvable(PathBuf),
     InvalidName(String),
+    KeptFolder(PathBuf),
 }
 
 impl std::fmt::Display for PolicyError {
@@ -34,6 +38,7 @@ impl std::fmt::Display for PolicyError {
             }
             Self::Unresolvable(p) => write!(f, "path could not be resolved: {}", p.display()),
             Self::InvalidName(n) => write!(f, "invalid file name: {n}"),
+            Self::KeptFolder(p) => write!(f, "folder has to stay where it is: {}", p.display()),
         }
     }
 }
@@ -45,6 +50,8 @@ pub struct Policy {
     max_steps: usize,
     /// True when putting files back: their old names are allowed as they were.
     restoring: bool,
+    /// Folders that stay where they are even without files, such as Documents.
+    standard_folders: Vec<PathBuf>,
 }
 
 impl Policy {
@@ -53,6 +60,7 @@ impl Policy {
             allowed_roots,
             max_steps: 100_000,
             restoring: false,
+            standard_folders: Vec::new(),
         }
     }
 
@@ -69,6 +77,25 @@ impl Policy {
     pub fn with_max_steps(mut self, max_steps: usize) -> Self {
         self.max_steps = max_steps;
         self
+    }
+
+    pub fn keeping(mut self, standard_folders: Vec<PathBuf>) -> Self {
+        self.standard_folders = standard_folders;
+        self
+    }
+
+    /// Whether a folder without files may be moved. Not if the system or TidyAI's own
+    /// settings refer to it or to a folder in it.
+    pub fn may_set_aside(&self, folder: &Path) -> bool {
+        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let folder = real(folder);
+        let name = folder.file_name().unwrap_or_default().to_string_lossy();
+        !empty::is_backup(&name)
+            && !self
+                .allowed_roots
+                .iter()
+                .chain(&self.standard_folders)
+                .any(|kept| real(kept).starts_with(&folder))
     }
 
     pub fn check_plan(&self, plan: &Plan) -> Result<(), PolicyError> {
@@ -91,6 +118,18 @@ impl Policy {
             Step::Move { from, to } => {
                 self.check_path(from)?;
                 self.check_path(to)
+            }
+            Step::SetFolderAside { from, to } => {
+                self.check_path(from)?;
+                self.check_path(to)?;
+                let backup = to.parent().and_then(Path::file_name).unwrap_or_default();
+                if !empty::is_backup(&backup.to_string_lossy()) {
+                    return Err(PolicyError::InvalidName(to.display().to_string()));
+                }
+                if !self.restoring && !self.may_set_aside(from) {
+                    return Err(PolicyError::KeptFolder(from.clone()));
+                }
+                Ok(())
             }
             Step::SaveCopy { from, to, .. } | Step::CleanVideo { from, to } => {
                 self.check_source(from)?;

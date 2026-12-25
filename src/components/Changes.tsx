@@ -87,6 +87,11 @@ export function ChangeList({ run }: { run: RunChanges }) {
           Show more ({left.toLocaleString()} left)
         </button>
       )}
+      {run.foldersAside > 0 && (
+        <p className="small">
+          {countOf(run.foldersAside, "folder")} left empty {run.foldersAside === 1 ? "is" : "are"} now in “_tidyAI_backup”. Undo brings {run.foldersAside === 1 ? "it" : "them"} back.
+        </p>
+      )}
       {left <= 0 && run.total > run.changes.length && <p className="small">and {countOf(run.total - run.changes.length, "more file")}</p>}
     </div>
   );

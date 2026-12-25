@@ -242,6 +242,8 @@ export interface RunChanges {
   /** The first changes. New folders are left out. */
   changes: Change[];
   total: number;
+  /** Folders the run left empty, which are in “_tidyAI_backup” now. */
+  foldersAside: number;
 }
 
 /** A run as saved in TidyAI's journal on disk. */

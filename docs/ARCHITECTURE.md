@@ -19,6 +19,7 @@ TidyAI has three parts that run on the user's machine:
 5. **Preview.** `agent` expands the plan into concrete operations (e.g. *move `a.pdf` → `Documents/a.pdf`*) and the UI shows them.
 6. **Approve.** Nothing happens until the user approves.
 7. **Execute and journal.** `executor` checks each operation against `policy` again, then runs it, and `journal` records it first, so the whole run can be undone. `run_changes` reads the journal back, so the window lists each file before and after. Every apply, save and undo goes through `filesChanged` in `src/lib/service.ts`, which makes screens that stay open list their files again.
+8. **Clean up folders.** Folders that the run left without files move to `_tidyAI_backup`, as `SetFolderAside` steps in the same journal. Undo brings them back, then removes the folders the run made and the backup folder, if they are empty. Folders with a `desktop.ini`, the system's own folders and other folders added to TidyAI stay where they are. Scans and reports skip the backup folder.
 
 ## Recommendations
 
@@ -45,6 +46,7 @@ Taking files out of subfolders is only recommended when most of them have names 
 | `llm` | Starts and talks to the llama-server sidecar; holds the prompts |
 | `policy` | Allowed roots, blocked paths, limits. The single gate every step passes through |
 | `executor` | Applies approved operations, handling name conflicts and cross-drive moves |
+| `empty` | Finds folders without files, and moves, restores or removes them |
 | `journal` | Append-only log of operations, used for undo |
 | `tools` | Built-in capabilities: organize, rename, find duplicates and large files, summarize |
 | `pictures` | The Images screen: listing and thumbnails, edits (`edit`), plans (`plan`), the vision model (`vision`) and the separate process that decodes pictures (`worker`) |

@@ -7,6 +7,7 @@ pub mod app;
 pub mod content;
 pub mod disk_search;
 pub mod download;
+pub mod empty;
 pub mod executor;
 pub mod files;
 pub mod hardware;
@@ -115,6 +116,20 @@ pub fn run() {
                     .flatten()
                     .collect(),
                 resources: p.resource_dir().ok(),
+                standard_folders: [
+                    p.home_dir(),
+                    p.desktop_dir(),
+                    p.document_dir(),
+                    p.download_dir(),
+                    p.picture_dir(),
+                    p.video_dir(),
+                    p.audio_dir(),
+                    p.public_dir(),
+                    p.template_dir(),
+                ]
+                .into_iter()
+                .flatten()
+                .collect(),
             };
             tauri_app.manage(app::AppState::new(paths));
             tauri_app.manage(report::commands::ReportState::default());
