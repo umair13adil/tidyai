@@ -48,6 +48,7 @@
 ## v1.5: More for Memories
 - [x] Memories in the menu: moments that were found and what was made from them
 - [x] Six tunes that come with TidyAI
+- [x] A small “Created by TidyAI” on every memory
 
 ## Later
 - Signed installers and auto-update

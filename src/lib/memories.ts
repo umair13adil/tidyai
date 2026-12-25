@@ -484,6 +484,7 @@ export function drawPicture(ctx: Ctx, s: Scene) {
     prints(ctx, s, kind, (i) => ({ ...all[i], lift: 0, alpha: 1 }));
   }
   age(ctx, s, 0, false);
+  mark(ctx, s);
 }
 
 /** Holes along both long sides of a strip. */
@@ -537,6 +538,29 @@ function filmSheet(ctx: Ctx, s: Scene) {
       frameOf(ctx, s, p, frame);
     }
   }
+}
+
+/** The small "Created by TidyAI" in the corner of everything made here. */
+function mark(ctx: Ctx, s: Scene) {
+  const u = Math.min(s.w, s.h);
+  const size = u * 0.023;
+  const text = "Created by TidyAI";
+  ctx.save();
+  ctx.font = `600 ${size}px "Segoe UI", system-ui, -apple-system, sans-serif`;
+  const h = size * 1.9;
+  const w = ctx.measureText(text).width + size * 1.5;
+  const x = s.w - w - u * 0.018;
+  const y = s.h - h - u * 0.018;
+  // A dark label, so it can be read on light and dark photos.
+  ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, h / 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, x + w / 2, y + h * 0.52);
+  ctx.restore();
 }
 
 /** One frame of film: the photo, and its date like an old camera prints it. */
@@ -597,6 +621,7 @@ export function drawFrame(ctx: Ctx, s: Scene, t: number) {
   else if (s.style === "film") reel(ctx, s, t);
   else pile(ctx, s, t);
   age(ctx, s, t, true);
+  mark(ctx, s);
   // Fades in from black and out to it.
   const dark = 1 - Math.min(smooth(t / 0.5), smooth((duration(s) - t) / 0.6));
   if (dark > 0.002) {
