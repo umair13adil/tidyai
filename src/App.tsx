@@ -60,6 +60,13 @@ export default function App() {
     setSection("home");
   };
 
+  async function rescan() {
+    if (!folder) return;
+    // If this fails, so does the scan, and that says why.
+    await tidy.rescanFolder(folder).catch(() => {});
+    setScan((n) => n + 1);
+  }
+
   /** Adds a folder that was dropped on the window or opened from the file manager. */
   async function addAndOpen(path: string): Promise<boolean> {
     setOpenError(null);
@@ -100,7 +107,9 @@ export default function App() {
       setStage("pick");
     },
     section: (i) => stage === "app" && setSection(sections[i].id),
-    rescan: () => setScan((n) => n + 1),
+    rescan: () => {
+      if (stage === "app" && section === "home" && home.kind === "snapshot") void rescan();
+    },
   });
 
   const openErrorToast = openError && (
@@ -192,7 +201,7 @@ export default function App() {
       />
     );
   } else {
-    content = <Snapshot key={scan} folder={folder} onPreview={(plan) => setHome({ kind: "preview", plan })} onChangeFolder={() => setStage("pick")} />;
+    content = <Snapshot key={scan} folder={folder} onPreview={(plan) => setHome({ kind: "preview", plan })} onChangeFolder={() => setStage("pick")} onRescan={() => void rescan()} />;
   }
 
   return (

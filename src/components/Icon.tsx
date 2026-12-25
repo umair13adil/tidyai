@@ -29,6 +29,14 @@ const paths = {
       <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
     </>
   ),
+  rescan: (
+    <>
+      <path d="M20 11a8 8 0 0 0-14.3-4L4 9" />
+      <path d="M4 4v5h5" />
+      <path d="M4 13a8 8 0 0 0 14.3 4L20 15" />
+      <path d="M20 20v-5h-5" />
+    </>
+  ),
   download: (
     <>
       <path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5" />

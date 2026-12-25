@@ -16,14 +16,15 @@ pub mod watch;
 
 use crate::{
     ai,
-    app::{AppState, CmdResult, PlanPreview, err, show_work, store_plan},
+    app::{AppState, CmdResult, PlanPreview, err, known_scan, scan, show_work, store_plan},
     history::trace,
     pictures::{
         Seeing, background,
-        plan::{self as pictures, Draft, PicturePlan},
+        plan::{self as pictures, Draft, PictureFile, PicturePlan},
         vision::{self, Look, Seen},
     },
     report::{Candidate, duplicates},
+    saved::{FolderScan, KnownVideos},
     skills::{Skill, count_of},
 };
 use kinds::Kind;
@@ -102,22 +103,44 @@ fn with_seen<T>(app: &AppHandle, f: impl FnOnce(&mut Seen) -> T) -> T {
 }
 
 /// The videos of a folder with everything known about them.
-async fn listing(app: &AppHandle, folder: &str, subfolders: bool) -> CmdResult<Listing> {
-    let dir = app.state::<AppState>().allowed_folder(folder)?;
+async fn listing(app: &AppHandle, found: FolderScan, subfolders: bool) -> CmdResult<Listing> {
     let app = app.clone();
     background(move || {
-        let mut out = list::list(&dir, subfolders)?;
+        let (scan, saved) = (&found.scan, &app.state::<AppState>().saved);
+        let mut known = saved.videos(&scan.dir);
+        let before = known.clone();
+        let mut out = list::list(scan, subfolders, &mut known);
+        out.scanned = found.scanned();
         if !with_seen(&app, |s| s.len().0 == 0) {
             for v in &mut out.videos {
-                if let Ok(key) = vision::fingerprint(&v.file.path) {
+                if let Some(key) = fingerprint(&v.file, &mut known) {
                     v.look = with_seen(&app, |s| s.get(&key).cloned());
                 }
             }
         }
-        Ok::<_, std::io::Error>(out)
+        let here: HashSet<&PathBuf> = scan.files.iter().map(|f| &f.path).collect();
+        known.retain(|path, _| here.contains(path));
+        if known != before {
+            saved.keep_videos(&scan.dir, &known);
+        }
+        out
     })
-    .await?
-    .map_err(|e| format!("TidyAI can't read {folder}: {e}"))
+    .await
+}
+
+/// From last time, if the file is the same.
+fn fingerprint(file: &PictureFile, known: &mut KnownVideos) -> Option<String> {
+    let mut known = known
+        .get_mut(&file.path)
+        .filter(|k| k.is(file.size_bytes, file.modified));
+    if let Some(key) = known.as_ref().and_then(|k| k.key.clone()) {
+        return Some(key);
+    }
+    let key = vision::fingerprint(&file.path).ok()?;
+    if let Some(known) = &mut known {
+        known.key = Some(key.clone());
+    }
+    Some(key)
 }
 
 /// A video the window asks for has to be in one of the user's folders.
@@ -137,7 +160,9 @@ pub async fn videos_list(
     subfolders: bool,
     can_see: bool,
 ) -> CmdResult<Listing> {
-    let mut out = listing(&app, &folder, subfolders).await?;
+    let state = app.state::<AppState>();
+    let found = known_scan(&state, &state.allowed_folder(&folder)?).await?;
+    let mut out = listing(&app, found, subfolders).await?;
     out.suggestions = list::suggest(&out.videos, can_see);
     Ok(out)
 }
@@ -268,7 +293,9 @@ pub fn videos_forget(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()
 }
 
 async fn chosen(app: &AppHandle, scope: &Scope) -> CmdResult<Vec<VideoFile>> {
-    let mut videos = listing(app, &scope.folder, scope.subfolders).await?.videos;
+    let state = app.state::<AppState>();
+    let found = scan(&state, &state.allowed_folder(&scope.folder)?, |_| true).await?;
+    let mut videos = listing(app, found, scope.subfolders).await?.videos;
     if !scope.only.is_empty() {
         videos.retain(|v| scope.only.contains(&v.file.path));
     }

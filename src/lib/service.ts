@@ -25,6 +25,7 @@ import type {
   ReportStatus,
   RunChanges,
   RunResult,
+  Scanned,
   Settings,
   SuggestedFolder,
   Suggestion,
@@ -68,8 +69,10 @@ export const tidy = {
     getCurrentWebview().onDragDropEvent(({ payload }) =>
       fn({ over: payload.type === "enter" || payload.type === "over", paths: payload.type === "drop" ? payload.paths : [] }),
     ),
-  /** Looks through the folder and all its subfolders. */
+  /** Looks through the folder and all its subfolders. A large folder comes from the last scan, if there is one. */
   scanFolder: (path: string) => invoke<FolderSnapshot>("scan_folder", { path }),
+  /** Forgets the last scan, so listing the folder next looks through it again. */
+  rescanFolder: (path: string) => invoke<void>("rescan_folder", { path }),
   /** The number of files found so far, while a folder is scanned. */
   onScanProgress: (fn: (files: number) => void) => listen<number>("scan-progress", (e) => fn(e.payload)),
   suggestions: (path: string) => invoke<Suggestion[]>("suggestions", { path }),
@@ -257,6 +260,15 @@ export function formatBytes(bytes: number): string {
   if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`;
   if (bytes >= 1e3) return `${Math.round(bytes / 1e3)} KB`;
   return `${bytes} B`;
+}
+
+/** "scanned 3 hours ago" */
+export function describeScan({ scannedAt, outdated }: Scanned): string {
+  const minutes = Math.floor((Date.now() - scannedAt) / 60_000);
+  const ago = (n: number, unit: string) => `${countOf(n, unit)} ago`;
+  const when =
+    minutes < 1 ? "just now" : minutes < 60 ? ago(minutes, "minute") : minutes < 24 * 60 ? ago(Math.floor(minutes / 60), "hour") : ago(Math.floor(minutes / (24 * 60)), "day");
+  return `scanned ${when}${outdated ? ", and changed since" : ""}`;
 }
 
 /** "120 MB of 2.5 GB · about 3 minutes left" */

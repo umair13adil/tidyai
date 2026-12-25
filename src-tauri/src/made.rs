@@ -222,6 +222,7 @@ pub async fn made_save(
     kind: Skill,
 ) -> CmdResult<Saved> {
     let (folder, steps) = made.take(&ids)?;
+    let _changing = state.changing_in(&folder);
     let meta = RunMeta {
         id: String::new(),
         title: title.chars().take(120).collect(),

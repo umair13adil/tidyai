@@ -8,13 +8,13 @@ use super::{
 use crate::{
     agent::{Plan, Step},
     report::is_online_only,
+    scan::Scan,
     skills::{self, BeforeFile, Built, Item, PlanGroup, Planner, Skill, count_of},
 };
 use chrono::{DateTime, Local, NaiveDate};
 use serde::Serialize;
 use std::{
     collections::BTreeMap,
-    io,
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -55,8 +55,7 @@ pub fn is_picture(name: &str) -> bool {
     )
 }
 
-pub fn list(root: &Path, subfolders: bool) -> io::Result<Listing> {
-    let scan = skills::scan(root, |_| true)?;
+pub fn list(scan: &Scan, subfolders: bool) -> Listing {
     let mut out = Listing {
         pictures: Vec::new(),
         online_only: 0,
@@ -74,7 +73,7 @@ pub fn list(root: &Path, subfolders: bool) -> io::Result<Listing> {
             out.cut_off = true;
             break;
         }
-        let folder = f.path.parent().unwrap_or(root);
+        let folder = f.path.parent().unwrap_or(&scan.dir);
         out.pictures.push(PictureFile {
             path: f.path.clone(),
             name: f.name.clone(),
@@ -83,7 +82,7 @@ pub fn list(root: &Path, subfolders: bool) -> io::Result<Listing> {
             modified: f.modified,
         });
     }
-    Ok(out)
+    out
 }
 
 /// A plan and the picture behind each of its steps.
@@ -447,7 +446,7 @@ mod tests {
             ],
         );
         let names = |sub| -> Vec<String> {
-            let l = list(&d, sub).unwrap();
+            let l = list(&skills::scan(&d, |_| true).unwrap(), sub);
             l.pictures.into_iter().map(|p| p.name).collect()
         };
         let got = (names(true), names(false));
@@ -461,7 +460,7 @@ mod tests {
         let d = folder("copies", &["a.jpg", "sub/a.jpg", "broken.jpg"]);
         let journal = d.with_extension("journal");
         let before = fs::read(d.join("a.jpg")).unwrap();
-        let pictures = list(&d, true).unwrap().pictures;
+        let pictures = list(&skills::scan(&d, |_| true).unwrap(), true).pictures;
         let mut draft = Draft::new(&d);
         for p in &pictures {
             draft.copy(p, Edit::Gray);
@@ -520,7 +519,7 @@ mod tests {
             "plan",
             &["IMG_1.jpg", "IMG_2.jpg", "Beach.jpg", "People/x.jpg"],
         );
-        let l = list(&d, true).unwrap().pictures;
+        let l = list(&skills::scan(&d, |_| true).unwrap(), true).pictures;
         let find = |n: &str| l.iter().find(|p| p.name == n).unwrap();
         let mut draft = Draft::new(&d);
         draft.rename(find("Beach.jpg"), "Beach");
@@ -544,7 +543,9 @@ mod tests {
         let d = folder("link", &["in/a.jpg", "out/secret.jpg"]);
         let (inside, link) = (d.join("in"), d.join("in/link.jpg"));
         std::os::unix::fs::symlink(d.join("out/secret.jpg"), &link).unwrap();
-        let listed = list(&inside, true).unwrap().pictures.len();
+        let listed = list(&skills::scan(&inside, |_| true).unwrap(), true)
+            .pictures
+            .len();
         let step = Step::SaveCopy {
             from: link.clone(),
             to: inside.join("copy.jpg"),

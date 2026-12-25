@@ -111,7 +111,15 @@ export interface TypeCount {
   count: number;
 }
 
-export interface FolderSnapshot {
+/** How old the scan behind a screen is. */
+export interface Scanned {
+  /** Milliseconds since 1970. */
+  scannedAt: number;
+  /** Something was added, removed or renamed at the top of the folder since. */
+  outdated: boolean;
+}
+
+export interface FolderSnapshot extends Scanned {
   name: string;
   path: string;
   /** Everything here counts the files in subfolders too. */

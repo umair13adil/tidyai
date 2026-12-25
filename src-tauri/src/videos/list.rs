@@ -15,12 +15,13 @@ use crate::{
         vision::Look,
     },
     report::is_online_only,
-    skills::{self, count_of},
+    saved::{KnownVideo, KnownVideos, Scanned},
+    scan::Scan,
+    skills::count_of,
 };
 use serde::Serialize;
 use std::{
     collections::HashMap,
-    io,
     path::{Path, PathBuf},
     sync::atomic::{AtomicUsize, Ordering},
 };
@@ -83,6 +84,8 @@ pub struct Listing {
     /// Only in the cloud. Opening them would download them.
     pub online_only: usize,
     pub cut_off: bool,
+    #[serde(flatten)]
+    pub scanned: Scanned,
 }
 
 pub fn is_video(name: &str) -> bool {
@@ -111,8 +114,8 @@ fn is_subtitle(name: &str) -> bool {
     )
 }
 
-pub fn list(root: &Path, subfolders: bool) -> io::Result<Listing> {
-    let scan = skills::scan(root, |_| true)?;
+/// `known` holds what the files said before, and gets what they say now.
+pub fn list(scan: &Scan, subfolders: bool, known: &mut KnownVideos) -> Listing {
     let mut out = Listing {
         cut_off: scan.cut_off,
         ..Listing::default()
@@ -124,7 +127,7 @@ pub fn list(root: &Path, subfolders: bool) -> io::Result<Listing> {
         if !(video || subtitle) || (f.depth > 0 && !subfolders) {
             continue;
         }
-        let folder = f.path.parent().unwrap_or(root);
+        let folder = f.path.parent().unwrap_or(&scan.dir);
         let file = PictureFile {
             path: f.path.clone(),
             name: f.name.clone(),
@@ -144,7 +147,7 @@ pub fn list(root: &Path, subfolders: bool) -> io::Result<Listing> {
             _ => files.push(file),
         }
     }
-    let facts = read_all(&files);
+    let facts = read_all(&files, known);
     out.videos = files
         .into_iter()
         .zip(facts)
@@ -184,13 +187,22 @@ pub fn list(root: &Path, subfolders: bool) -> io::Result<Listing> {
         .collect();
     find_films(&mut out.videos);
     out.groups = groups(&out.videos);
-    Ok(out)
+    out
 }
 
-/// Reads the headers, a few files at a time.
-fn read_all(files: &[PictureFile]) -> Vec<Facts> {
+/// Reads the headers of new and changed files, a few at a time.
+fn read_all(files: &[PictureFile], known: &mut KnownVideos) -> Vec<Facts> {
     let next = AtomicUsize::new(0);
-    let mut out = vec![Facts::default(); files.len()];
+    let mut out: Vec<Option<Facts>> = files
+        .iter()
+        .map(|f| {
+            let known = known.get(&f.path)?;
+            known
+                .is(f.size_bytes, f.modified)
+                .then(|| known.facts.clone())
+        })
+        .collect();
+    let known_facts = &out;
     let read: Vec<(usize, Facts)> = std::thread::scope(|s| {
         let threads: Vec<_> = (0..4)
             .map(|_| {
@@ -200,7 +212,9 @@ fn read_all(files: &[PictureFile]) -> Vec<Facts> {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         files.get(i).map(|f| (i, f))
                     } {
-                        out.push((i, facts::read(&f.path)));
+                        if known_facts[i].is_none() {
+                            out.push((i, facts::read(&f.path)));
+                        }
                     }
                     out
                 })
@@ -211,10 +225,16 @@ fn read_all(files: &[PictureFile]) -> Vec<Facts> {
             .flat_map(|t| t.join().unwrap_or_default())
             .collect()
     });
-    for (i, f) in read {
-        out[i] = f;
+    for (i, facts) in read {
+        // Nothing can also mean that the file couldn't be opened this time.
+        if facts != Facts::default() {
+            let f = &files[i];
+            let video = KnownVideo::new(f.size_bytes, f.modified, facts.clone());
+            known.insert(f.path.clone(), video);
+        }
+        out[i] = Some(facts);
     }
-    out
+    out.into_iter().map(Option::unwrap_or_default).collect()
 }
 
 fn find_films(videos: &mut [VideoFile]) {

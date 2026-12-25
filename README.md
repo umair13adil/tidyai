@@ -68,6 +68,8 @@ TidyAI looks through the folder and all its subfolders and lists the actions tha
 
 Apps, code projects and saved web pages are counted but never taken apart. Files in subfolders you named yourself stay there unless you choose an action that says otherwise.
 
+TidyAI remembers what it found in a large folder, so the folder opens at once the next time. The top of the screen says when it was scanned. Press **Rescan** or <kbd>F5</kbd> after other apps added or removed files. Changes made by TidyAI are always picked up, and every preview starts with a new scan.
+
 TidyAI can remember the tasks you repeat and how you like files to be named. This stays on your computer, and you can turn it off or clear it in Settings.
 
 <p align="center"><img src="docs/store/screenshot-9-duplicates.png" alt="Preview of moving five duplicate files to one folder to review, each listed under the file that is kept" width="820"></p>
@@ -256,6 +258,7 @@ tidyai/
 │   │   ├── videos/         # Videos: file details, kinds, film list, private details
 │   │   ├── report/         # Read-only folder statistics and the shareable page
 │   │   ├── tools/          # Facts gathered from disk for the model and the UI
+│   │   ├── saved.rs        # Keeps scans of large folders, so they open at once
 │   │   ├── scan.rs         # Walks a folder and its subfolders
 │   │   ├── skills.rs       # The built-in folder actions
 │   │   └── advice.rs       # Recommendations, and checks on what the model says

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use tidy_lib::{
     llm::server,
     pictures::{plan, vision, worker},
+    skills,
 };
 
 #[tokio::main(flavor = "current_thread")]
@@ -30,7 +31,7 @@ async fn main() {
     .unwrap();
 
     let mut seen = Vec::new();
-    for p in plan::list(Path::new(folder), true).unwrap().pictures {
+    for p in plan::list(&skills::scan(Path::new(folder), |_| true).unwrap(), true).pictures {
         let small = match worker::thumb(p.path.clone(), vision::LOOK_PIXELS) {
             Ok(s) => s,
             Err(e) => {

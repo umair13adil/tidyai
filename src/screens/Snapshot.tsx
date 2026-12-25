@@ -3,7 +3,7 @@ import { Icon } from "../components/Icon";
 import { FileBrowser } from "../components/FileBrowser";
 import { WorkProgress } from "../components/WorkProgress";
 import { RequestBox, SuggestionLists } from "../components/ui";
-import { canAsk, countOf, errorText, formatBytes, tidy, useModelStatus } from "../lib/service";
+import { canAsk, countOf, describeScan, errorText, formatBytes, tidy, useModelStatus } from "../lib/service";
 import type { FolderSnapshot, PlanPreview, Suggestion } from "../lib/types";
 
 const typeColors: Record<string, string> = {
@@ -22,6 +22,7 @@ interface Props {
   folder: string;
   onPreview: (plan: PlanPreview) => void;
   onChangeFolder: () => void;
+  onRescan: () => void;
 }
 
 /**
@@ -29,7 +30,7 @@ interface Props {
  * suggestions show at once in a fixed order. The model then picks the ones that
  * matter most.
  */
-export function Snapshot({ folder, onPreview, onChangeFolder }: Props) {
+export function Snapshot({ folder, onPreview, onChangeFolder, onRescan }: Props) {
   const [snap, setSnap] = useState<FolderSnapshot | null>(null);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [overview, setOverview] = useState<string | null>(null);
@@ -130,8 +131,12 @@ export function Snapshot({ folder, onPreview, onChangeFolder }: Props) {
         </span>
         <div className="spacer">
           <h1 className="h1">{snap.name}</h1>
-          <div className="small">{snap.path} · scanned just now</div>
+          <div className="small">{snap.path} · {describeScan(snap)}</div>
         </div>
+        <button type="button" className="btn" title="Look through the folder again (F5)" disabled={busy} onClick={onRescan}>
+          <Icon name="rescan" size={16} />
+          Rescan
+        </button>
         <button type="button" className="btn" onClick={onChangeFolder}>
           Add folder
         </button>

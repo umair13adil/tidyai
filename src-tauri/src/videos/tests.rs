@@ -13,8 +13,13 @@ fn folder(name: &str, files: &[&str]) -> PathBuf {
     d
 }
 
+fn listed(d: &Path) -> Listing {
+    let scan = crate::skills::scan(d, |_| true).unwrap();
+    list::list(&scan, true, &mut KnownVideos::new())
+}
+
 fn plan(d: &Path, picked: bool, action: Action) -> CmdResult<Vec<String>> {
-    let videos = list::list(d, true).unwrap().videos;
+    let videos = listed(d).videos;
     let plan = make_plan(d, videos, picked, action, Vec::new())?.built.plan;
     Policy::new(vec![d.to_path_buf()])
         .check_plan(&plan)
@@ -55,7 +60,7 @@ fn films_and_shows_are_sorted_with_their_subtitles() {
     let kinds = plan(&d, false, Action::ByKind).unwrap();
     let month = plan(&d, false, Action::ByMonth).unwrap();
     let genre = plan(&d, false, Action::FilmsByGenre);
-    let l = list::list(&d, true).unwrap();
+    let l = listed(&d);
     fs::remove_dir_all(&d).unwrap();
     assert_eq!(
         decade,
@@ -113,7 +118,7 @@ fn suggestions_fit_the_folder() {
             "show.s01e02.mkv",
         ],
     );
-    let films = list::suggest(&list::list(&d, true).unwrap().videos, false);
+    let films = list::suggest(&listed(&d).videos, false);
     fs::remove_dir_all(&d).unwrap();
     let phone = folder(
         "suggest-phone",
@@ -125,7 +130,7 @@ fn suggestions_fit_the_folder() {
             "VID_20260504_102030.mp4",
         ],
     );
-    let videos = list::list(&phone, true).unwrap().videos;
+    let videos = listed(&phone).videos;
     let (blind, seeing) = (list::suggest(&videos, false), list::suggest(&videos, true));
     fs::remove_dir_all(&phone).unwrap();
     let has = |l: &[list::Suggestion], a: Action| l.iter().any(|s| s.action == a);
@@ -157,5 +162,32 @@ fn a_copy_without_details_stays_in_the_folder_and_overwrites_nothing() {
     assert!(save(outside.clone()).is_err());
     assert!(!outside.exists());
     assert_eq!(fs::read(&from).unwrap(), original);
+    fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn reads_a_video_again_only_when_it_changed() {
+    let d = folder("known", &[]);
+    fs::create_dir_all(&d).unwrap();
+    let clip = d.join("clip.mov");
+    fs::write(&clip, testing::Sample::phone().bytes()).unwrap();
+    let mut known = KnownVideos::new();
+    let mut seconds = || {
+        let scan = crate::skills::scan(&d, |_| true).unwrap();
+        let file = list::list(&scan, true, &mut known).videos.remove(0);
+        // As it comes back after a restart.
+        known = serde_json::from_str(&serde_json::to_string(&known).unwrap()).unwrap();
+        known
+            .values_mut()
+            .for_each(|k| k.facts.seconds = Some(99.0));
+        file.facts.seconds
+    };
+    let first = seconds();
+    assert!(first.is_some_and(|s| s != 99.0));
+    assert_eq!(seconds(), Some(99.0), "not read again");
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    let file = fs::File::options().write(true).open(&clip).unwrap();
+    file.set_modified(later).unwrap();
+    assert_eq!(seconds(), first, "read again");
     fs::remove_dir_all(&d).unwrap();
 }

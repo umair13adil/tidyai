@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { isVideo, still } from "./media";
 import { errorText, onFilesChanged } from "./service";
 import type { Photo } from "./memories";
-import type { ModelDownload, PlanPreview } from "./types";
+import type { ModelDownload, PlanPreview, Scanned } from "./types";
 
 export interface PictureFile {
   path: string;
@@ -16,7 +16,7 @@ export interface PictureFile {
   sizeBytes: number;
 }
 
-export interface Listing {
+export interface Listing extends Scanned {
   pictures: PictureFile[];
   /** Only in the cloud, so left out. */
   onlineOnly: number;

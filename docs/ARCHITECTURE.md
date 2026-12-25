@@ -24,7 +24,7 @@ TidyAI has three parts that run on the user's machine:
 
 When a folder is opened, nobody has asked for anything yet, so TidyAI works out what would help:
 
-1. `scan` walks the whole tree. Files of apps, code projects and saved web pages are marked as fixed: counted, but never part of a plan.
+1. `scan` walks the whole tree. For a folder with 5,000 files or more, or one that takes over a second, `saved` keeps the result until the user presses Rescan or TidyAI changes files there. Files of apps, code projects and saved web pages are marked as fixed: counted, but never part of a plan.
 2. `skills::suggestions` lists every skill that would do something there, from the types of files found. To add one, add a `Skill`, an entry in this function and a line in `llm/prompts.rs`.
 3. `advice::rank` orders the list with fixed rules. The UI shows this at once, and it is all there is without a model.
 4. `advice::facts` describes the folder in about 300 words: counts, folder names and a few file names, never contents. `ADVISOR_PROMPT` holds the filing rules, and the model answers with one to three skill names and a reason for each.
@@ -38,6 +38,7 @@ Taking files out of subfolders is only recommended when most of them have names 
 |---|---|
 | `agent` | Plan and step types, and the request → plan → preview loop |
 | `scan` | Walks a folder and its subfolders, and marks what must stay whole |
+| `saved` | Keeps the scan of a large folder, the model's advice and video details on disk, so the folder opens at once next time. Plans never use it: they start with a new scan |
 | `files` | The Files view: sorts and groups the files of a scan, and applies the same order to plans |
 | `recent` | When files were last opened, from the list the system keeps (Recent shortcuts on Windows, Spotlight on macOS, `recently-used.xbel` on Linux) |
 | `skills` | The built-in actions: what each would do, and the plan for it |

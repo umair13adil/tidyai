@@ -15,6 +15,7 @@ use crate::{
         duplicates::{self, READ_BUDGET},
         is_online_only,
     },
+    saved::{Changing, FolderScan, Saved, Scanned},
     scan::{FileInfo, Scan},
     settings::Settings,
     skills::{self, Built, FolderSnapshot, Skill, Suggestion},
@@ -27,7 +28,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -36,6 +37,8 @@ pub struct Paths {
     pub settings: PathBuf,
     pub memory: PathBuf,
     pub journal: PathBuf,
+    /// What was found in large folders.
+    pub scans: PathBuf,
     pub models: PathBuf,
     pub logs: PathBuf,
     pub home: PathBuf,
@@ -70,18 +73,16 @@ pub struct AppState {
     pub(crate) stop_run: Arc<AtomicBool>,
     /// Counts the folders opened, so an older scan for the window can stop.
     opened_count: Arc<AtomicU64>,
+    pub(crate) saved: Arc<Saved>,
     pub(crate) advice: Advice,
     /// Questions about pictures in progress. They need the model for pictures, and
     /// recommendations would swap it out.
     pub(crate) seeing: AtomicU64,
 }
 
-/// The model's latest recommendations, and a way to interrupt it.
+/// A way to interrupt the model's recommendations.
 #[derive(Default)]
 pub(crate) struct Advice {
-    /// What the model was told and what it said, so an unchanged folder is not
-    /// asked about twice.
-    last: Mutex<Option<(String, llm::Advice)>>,
     interrupted: tokio::sync::Notify,
     interruptions: AtomicU64,
 }
@@ -108,7 +109,9 @@ impl AppState {
         let store = Store::new(paths.journal.clone());
         let _ = store.recover();
         let _ = store.prune(settings.history_days);
+        let saved = Arc::new(Saved::new(paths.scans.clone(), &settings.folders));
         Self {
+            saved,
             ai: Ai::new(settings.model_path.as_ref().is_some_and(|p| p.is_file())),
             settings: Mutex::new(settings),
             memory: Mutex::new(Memory::load(&paths.memory)),
@@ -160,6 +163,12 @@ impl AppState {
             ));
         }
         Ok(())
+    }
+
+    /// Hold this while files in `folder` change, so no saved scan is out of date.
+    pub(crate) fn changing_in(&self, folder: &Path) -> Changing<'_> {
+        let folders = self.settings.lock().unwrap().folders.clone();
+        self.saved.changing(folder, folders)
     }
 
     /// Notes a finished task, so the app can offer it again. Never an error: the
@@ -294,20 +303,43 @@ pub fn add_folder(state: State<'_, AppState>, path: String) -> CmdResult<()> {
 }
 
 /// Looks through a folder on another thread. `keep_going` gets the number of files
-/// so far.
+/// so far. The result is kept for [`known_scan`] if the folder is large.
 pub(crate) async fn scan(
+    state: &AppState,
     dir: &Path,
     keep_going: impl FnMut(u64) -> bool + Send + 'static,
-) -> CmdResult<Arc<Scan>> {
-    let d = dir.to_path_buf();
-    tauri::async_runtime::spawn_blocking(move || skills::scan(&d, keep_going))
+) -> CmdResult<FolderScan> {
+    let (d, saved) = (dir.to_path_buf(), state.saved.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        let (ticket, at, started) = (saved.ticket(), SystemTime::now(), Instant::now());
+        let scan = Arc::new(skills::scan(&d, keep_going)?);
+        let found = FolderScan { scan, at };
+        saved.keep(&found, started.elapsed(), ticket);
+        Ok(found)
+    })
+    .await
+    .map_err(err)?
+    .map_err(|e: std::io::Error| match e.kind() {
+        std::io::ErrorKind::Interrupted => "Stopped. Nothing was changed.".into(),
+        _ => format!("TidyAI can't read {}: {e}", dir.display()),
+    })
+}
+
+/// The scan kept from last time.
+async fn saved_scan(state: &AppState, dir: &Path) -> CmdResult<Option<FolderScan>> {
+    let (dir, saved) = (dir.to_path_buf(), state.saved.clone());
+    tauri::async_runtime::spawn_blocking(move || saved.get(&dir))
         .await
-        .map_err(err)?
-        .map(Arc::new)
-        .map_err(|e| match e.kind() {
-            std::io::ErrorKind::Interrupted => "Stopped. Nothing was changed.".into(),
-            _ => format!("TidyAI can't read {}: {e}", dir.display()),
-        })
+        .map_err(err)
+}
+
+/// What is in a folder, from last time if that was kept. Only to show it: a plan
+/// needs a new [`scan`].
+pub(crate) async fn known_scan(state: &AppState, dir: &Path) -> CmdResult<FolderScan> {
+    match saved_scan(state, dir).await? {
+        Some(found) => Ok(found),
+        None => scan(state, dir, |_| true).await,
+    }
 }
 
 /// What the user can do with this folder, best first, without asking the model.
@@ -323,6 +355,8 @@ fn suggest(state: &AppState, scan: &Scan) -> Vec<Suggestion> {
 pub struct OpenedFolder {
     #[serde(flatten)]
     snapshot: FolderSnapshot,
+    #[serde(flatten)]
+    scanned: Scanned,
     suggestions: Vec<Suggestion>,
 }
 
@@ -346,25 +380,42 @@ pub async fn scan_folder(
     let count = state.opened_count.clone();
     let mine = count.fetch_add(1, Ordering::Relaxed) + 1;
     let mut last = Instant::now();
-    let scan = scan(&dir, move |files| {
-        if last.elapsed() >= Duration::from_millis(200) {
-            last = Instant::now();
-            let _ = app.emit("scan-progress", files);
+    let found = match saved_scan(&state, &dir).await? {
+        Some(found) => found,
+        None => {
+            scan(&state, &dir, move |files| {
+                if last.elapsed() >= Duration::from_millis(200) {
+                    last = Instant::now();
+                    let _ = app.emit("scan-progress", files);
+                }
+                count.load(Ordering::Relaxed) == mine
+            })
+            .await?
         }
-        count.load(Ordering::Relaxed) == mine
-    })
-    .await?;
+    };
+    let scanned = found.scanned();
+    let scan = found.scan;
     kept.set(scan.clone());
     Ok(OpenedFolder {
+        scanned,
         snapshot: skills::snapshot(&scan),
         suggestions: suggest(&state, &scan),
     })
 }
 
+/// Forgets what was found in a folder, so opening it next looks through it again.
+#[tauri::command]
+pub async fn rescan_folder(state: State<'_, AppState>, path: String) -> CmdResult<()> {
+    let (dir, saved) = (state.allowed_folder(&path)?, state.saved.clone());
+    tauri::async_runtime::spawn_blocking(move || saved.rescan(&dir))
+        .await
+        .map_err(err)
+}
+
 #[tauri::command]
 pub async fn suggestions(state: State<'_, AppState>, path: String) -> CmdResult<Vec<Suggestion>> {
     let dir = state.allowed_folder(&path)?;
-    let scan = scan(&dir, |_| true).await?;
+    let scan = known_scan(&state, &dir).await?.scan;
     Ok(suggest(&state, &scan))
 }
 
@@ -376,7 +427,7 @@ pub async fn recommend(
     path: String,
 ) -> CmdResult<advice::Recommendations> {
     let dir = state.allowed_folder(&path)?;
-    let scan = scan(&dir, |_| true).await?;
+    let scan = known_scan(&state, &dir).await?.scan;
     let list = suggest(&state, &scan);
     let choices = advice::choices(&scan, &list);
     // With one choice there is nothing to decide.
@@ -388,10 +439,12 @@ pub async fn recommend(
     }
     let habits = state.memory.lock().unwrap().habits(&dir);
     let facts = advice::facts(&scan, &list, &choices, &habits);
-    let known = state.advice.last.lock().unwrap().clone();
-    let said = match known {
-        Some((told, said)) if told == facts => said,
-        _ => {
+    // Another model may say something better.
+    let model = state.settings.lock().unwrap().model_path.clone();
+    let told = format!("{model:?}\n{facts}");
+    let said = match state.saved.advice(&dir, &told) {
+        Some(said) => said,
+        None => {
             let advice = &state.advice;
             // A newer question replaces an older one.
             let mine = advice.interrupt();
@@ -412,7 +465,7 @@ pub async fn recommend(
                 }
             })
             .await?;
-            *state.advice.last.lock().unwrap() = Some((facts.clone(), said.clone()));
+            state.saved.keep_advice(&dir, &told, &said);
             said
         }
     };
@@ -579,8 +632,7 @@ pub async fn preview_request(
 ) -> CmdResult<PlanPreview> {
     let dir = state.allowed_folder(&path)?;
     state.advice.interrupt();
-    let scanned = scan(&dir, |_| true).await?;
-    let context = advice::describe(&scanned);
+    let context = advice::describe(&known_scan(&state, &dir).await?.scan);
     let mut t = vec![trace("Request", request.clone())];
     let started = Instant::now();
     let (route, raw) = ai::ask(&app, |server| {
@@ -627,7 +679,7 @@ async fn build_plan(
     } else if skill == Skill::FindDuplicates {
         (find_duplicates(app, &dir).await?, Vec::new())
     } else {
-        let scan = scan(&dir, |_| true).await?;
+        let scan = scan(&app.state::<AppState>(), &dir, |_| true).await?.scan;
         let order = file_order(app, &dir).await?;
         let built = tauri::async_runtime::spawn_blocking(move || {
             let mut built = skills::build(&scan, skill);
@@ -736,7 +788,7 @@ async fn name_documents(
 ) -> CmdResult<(Built, Named, history::TraceEntry)> {
     let state = app.state::<AppState>();
     state.stop_run.store(false, Ordering::Relaxed);
-    let scan = scan(dir, |_| true).await?;
+    let scan = scan(&state, dir, |_| true).await?.scan;
     let mut docs = skills::documents(&scan);
     // Reading these would download them.
     docs.retain(|d| d.path.symlink_metadata().is_ok_and(|m| !is_online_only(&m)));
@@ -845,7 +897,7 @@ pub async fn restyle_names(
         s.naming = Some(style);
         let _ = state.save_settings(&s);
     }
-    let scan = scan(&old.folder, |_| true).await?;
+    let scan = scan(&state, &old.folder, |_| true).await?.scan;
     let mut built = skills::build_names(&scan, &old.named, style);
     built.note = old.built.note;
     built.naming = Some(style);
@@ -948,6 +1000,7 @@ pub async fn apply_plan(
     let policy = state.policy();
     // Check again: settings may have changed since the preview.
     policy.check_plan(&pending.built.plan).map_err(err)?;
+    let _changing = state.changing_in(&pending.folder);
     let journal = state.paths.journal.clone();
     let changing = state.changing.clone();
     let stop = state.stop_run.clone();
@@ -995,6 +1048,7 @@ fn check_run_id(id: &str) -> CmdResult<()> {
 #[tauri::command]
 pub async fn undo_run(state: State<'_, AppState>, run_id: String) -> CmdResult<UndoResult> {
     check_run_id(&run_id)?;
+    let _changing = state.changing_in(&state.store.folder(&run_id).map_err(err)?);
     let journal = state.paths.journal.clone();
     let changing = state.changing.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -1087,6 +1141,7 @@ pub fn remove_folder(
         m.forget_folder(Path::new(&path));
         let _ = m.save(&state.paths.memory);
     }
+    state.saved.forget(Path::new(&path));
     Ok(settings_view(&app, &state))
 }
 

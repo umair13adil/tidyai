@@ -200,6 +200,11 @@ impl Store {
         serde_json::from_slice(&bytes).map_err(io::Error::other)
     }
 
+    /// The folder a run was for.
+    pub fn folder(&self, id: &str) -> io::Result<PathBuf> {
+        Ok(self.read_meta(id)?.folder)
+    }
+
     fn append(&self, id: &str, line: &StepLine) -> io::Result<()> {
         let mut f = OpenOptions::new()
             .create(true)
