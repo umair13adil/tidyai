@@ -26,7 +26,7 @@
 <p align="center"><img src="docs/store/screenshot-1-overview.png" alt="A Downloads folder in TidyAI: 33 files by type, and recommended next steps such as finding duplicates and setting installers aside" width="820"></p>
 
 > [!NOTE]
-> TidyAI is in early development. The current version is 1.4.0. On Windows, [get it from the Microsoft Store](https://apps.microsoft.com/store/detail/9N3MSSG04DLT?cid=DevShareMCLPCS). On macOS and Linux, [build it from source](#build-from-source) for now. See [Status](#status).
+> TidyAI is in early development. The current version is 1.5.0. On Windows, [get it from the Microsoft Store](https://apps.microsoft.com/store/detail/9N3MSSG04DLT?cid=DevShareMCLPCS). On macOS and Linux, [build it from source](#build-from-source) for now. See [Status](#status).
 
 ## What TidyAI does
 
@@ -97,7 +97,9 @@ Edits are saved as copies, and your originals stay as they are.
 
 Memories appears in Images when a folder has photos of people. It looks for moments worth sharing, such as a trip, a special day or this week in past years. Turn a moment, or up to 20 photos you select, into a collage, a framed photo or an animated video.
 
-There are four styles, shapes for WhatsApp Status, posts and wide screens, vintage colors, and room for a title and your own music. Videos are MP4 files under 16 MB on Windows and macOS, and WebM files on Linux. TidyAI finds where faces are so a collage doesn't cut them off. It does not recognize who people are.
+There are four styles, shapes for WhatsApp Status, posts and wide screens, vintage colors, and room for a title. Pick one of six tunes that come with TidyAI, or your own music. Videos are MP4 files under 16 MB on Windows and macOS, and WebM files on Linux. TidyAI finds where faces are so a collage doesn't cut them off. It does not recognize who people are.
+
+TidyAI keeps the moments it found and what you made from them under **Memories** in the menu, so you can open or share another one later without searching again.
 
 <p align="center"><img src="docs/store/screenshot-5-memories.png" alt="Memories: a scrapbook collage of six photos next to choices for style, shape, colors and title" width="820"></p>
 

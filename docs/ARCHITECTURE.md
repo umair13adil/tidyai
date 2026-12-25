@@ -56,6 +56,8 @@ Taking files out of subfolders is only recommended when most of them have names 
 - Edits never change the original. `SaveCopy`, `SavePdf` and `SaveText` steps write new files, never over an existing one, and undo moves them to the Recycle Bin or Trash.
 - The vision model is Qwen3.5 2B with its image projector (`models::EYES`). Only one llama-server runs at a time: `ai.rs` switches between the text model and the vision model.
 - Memories: `pictures/faces.rs` finds faces with YuNet (`src-tauri/faces/`, run by `rten` in the worker process) and `pictures/moments.rs` picks the photos. The window draws collages and video frames on a canvas (`src/lib/memories.ts`), with the same code for the preview and the file. Videos are encoded by the web view (WebCodecs, through `mediabunny`): H.264 on Windows and macOS, WebM on Linux. `made.rs` saves the file as a run that can be undone.
+- The Memories screen: `album.rs` keeps moments and what was made from them in `album.json`, as paths and choices. The window tells it which files a run moved, so a memory follows its photos.
+- Music: `scripts/music.py` writes the tunes in `src/assets/music` and plays them with a free SoundFont. Run it only to change a tune.
 - The model describes a picture; Rust turns that into safe names and folders. Descriptions are kept in `pictures.json` by file fingerprint, without names or paths.
 
 ## Videos

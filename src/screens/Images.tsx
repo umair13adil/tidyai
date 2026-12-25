@@ -5,11 +5,12 @@ import { PictureViewer } from "../components/PictureViewer";
 import { Thumb } from "../components/Thumb";
 import { ProgressBar } from "../components/ui";
 import { WorkProgress } from "../components/WorkProgress";
+import { album, type Kept } from "../lib/album";
 import { pictures, useVision, type Action, type Listing, type Moment, type PictureFile, type PicturePreview, type Remembered } from "../lib/pictures";
 import { chooseFolder, countOf, describeDownload, errorText, formatBytes, percentOf, tidy, useRefresh, type Refresh } from "../lib/service";
 import type { AllowedFolder, RunResult } from "../lib/types";
 import { ImagesPreview } from "./ImagesPreview";
-import { Memories } from "./Memories";
+import { Moments } from "./Moments";
 
 type View = { kind: "browse" } | { kind: "preview"; plan: PicturePreview; action: Action } | { kind: "done"; result: RunResult; action: Action } | ({ kind: "memories" } & Remember);
 type Tab = "ai" | "organize" | "edit" | "memories";
@@ -17,6 +18,8 @@ type Tab = "ai" | "organize" | "edit" | "memories";
 /** Moments to choose from, or one from photos the user selected. */
 interface Remember {
   moments: Moment[];
+  /** The same moments in the Memories screen, if they were kept. */
+  kept: Kept[];
   chosen: boolean;
   note: string;
 }
@@ -107,7 +110,7 @@ export function Images({ folders, startFolder, onFoldersChanged, onHistory }: Pr
         />
       </div>
       {view.kind === "memories" && (
-        <Memories folder={folder} moments={view.moments} chosen={view.chosen} note={view.note} onBack={() => setView({ kind: "browse" })} onHistory={onHistory} />
+        <Moments folder={folder} moments={view.moments} kept={view.kept} chosen={view.chosen} note={view.note} onBack={() => setView({ kind: "browse" })} onHistory={onHistory} />
       )}
       {view.kind === "preview" && (
         <ImagesPreview
@@ -273,12 +276,14 @@ function Browse({ folder, folders, refresh, onFolder, onAddFolder, onPlan, onMem
     const notes = [`From ${countOf(found.looked, "photo")}.`];
     if (found.stopped) notes.push("You stopped it early, so it didn’t check every photo.");
     if (found.failed > 0) notes.push(`${countOf(found.failed, "photo")} couldn’t be read.`);
-    onMemories({ moments: found.moments, chosen: false, note: notes.join(" ") });
+    // Without a place to keep them they can still be used now.
+    const kept = await album.keep(folder, found.moments, false).catch(() => []);
+    onMemories({ moments: found.moments, kept, chosen: false, note: notes.join(" ") });
   }
 
   async function useSelected() {
     const photos = await pictures.momentPhotos(scope);
-    onMemories({ moments: [{ kind: "people", title: "", subtitle: "", photos }], chosen: true, note: "" });
+    onMemories({ moments: [{ kind: "people", title: "", subtitle: "", photos }], kept: [], chosen: true, note: "" });
   }
 
   function submit(e: FormEvent) {
