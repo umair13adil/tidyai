@@ -52,3 +52,6 @@ Desktop.ini
 # Written by scripts/notices.mjs and scripts/build-msix.ps1
 src-tauri/THIRD-PARTY-NOTICES.txt
 out/
+
+# Python
+__pycache__/

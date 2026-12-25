@@ -31,7 +31,7 @@ export function useShortcuts(actions: Actions) {
       // Ctrl+Shift+R reloads as well.
       if (key === "f5" || (key === "r" && (e.ctrlKey || e.metaKey))) latest.current.rescan();
       else if (withMod && key === "o") latest.current.addFolder();
-      else if (withMod && key >= "1" && key <= "6") latest.current.section(Number(key) - 1);
+      else if (withMod && key >= "1" && key <= "7") latest.current.section(Number(key) - 1);
       else return;
       e.preventDefault();
     };

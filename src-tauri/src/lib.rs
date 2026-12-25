@@ -3,6 +3,7 @@
 pub mod advice;
 pub mod agent;
 pub mod ai;
+pub mod album;
 pub mod app;
 pub mod content;
 pub mod disk_search;
@@ -136,6 +137,7 @@ pub fn run() {
             tauri_app.manage(pictures::PictureState::default());
             tauri_app.manage(videos::VideoState::default());
             tauri_app.manage(made::Made::default());
+            tauri_app.manage(album::Album::default());
             tauri_app.manage(files::FilesState::default());
             let args: Vec<String> = std::env::args_os()
                 .map(|a| a.to_string_lossy().into_owned())
@@ -160,6 +162,12 @@ pub fn run() {
             made::made_write,
             made::made_cancel,
             made::made_save,
+            album::album_list,
+            album::album_keep,
+            album::album_made,
+            album::album_moved,
+            album::album_remove,
+            album::album_read,
             ai::get_hardware,
             ai::get_model,
             ai::model_status,

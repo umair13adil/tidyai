@@ -45,6 +45,10 @@
 - [x] Edited copies: smaller, Full HD, MP4, no sound, sound only, no private details
 - [ ] Previews of AVI and WMV files
 
+## v1.5: More for Memories
+- [x] Memories in the menu: moments that were found and what was made from them
+- [x] Six tunes that come with TidyAI
+
 ## Later
 - Signed installers and auto-update
 - Translations
