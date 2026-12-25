@@ -49,6 +49,12 @@ pub enum Step {
         part: PathBuf,
         to: PathBuf,
     },
+    /// Moves a folder that this run left without files to the backup folder. Never
+    /// part of a plan: it is added once the files have moved.
+    SetFolderAside {
+        from: PathBuf,
+        to: PathBuf,
+    },
 }
 
 impl Step {

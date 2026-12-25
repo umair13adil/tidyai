@@ -127,7 +127,7 @@ Each plan is shown in full before it runs. Untick any file you want to leave alo
 
 <p align="center"><img src="docs/store/screenshot-2-preview.png" alt="Preview of moving 33 files into 7 folders, with a checkbox for each file" width="820"></p>
 
-After a run, every changed file is listed with its name and folder before and after, and a button that shows it in File Explorer or Finder. History keeps the same list for every run, with what you asked, what the model picked and each step. Any run can be undone from there. Undoing an edited copy moves that copy to the Recycle Bin or Trash.
+After a run, every changed file is listed with its name and folder before and after, and a button that shows it in File Explorer or Finder. History keeps the same list for every run, with what you asked, what the model picked and each step. Any run can be undone from there. Folders that a run leaves empty move to `_tidyAI_backup` inside the folder you tidied. Undo brings them back and removes the empty folders the run made. Undoing an edited copy moves that copy to the Recycle Bin or Trash.
 
 <p align="center"><img src="docs/store/screenshot-8-changes.png" alt="Renamed 19 pictures: old and new names side by side, with Undo all changes and Show in folder buttons" width="820"></p>
 
@@ -147,7 +147,7 @@ request ─▶ local model ─▶ plan (JSON) ─▶ policy check ─▶ preview
                                                                                       └─▶ undo
 ```
 
-- **The model picks, Rust plans.** For a folder, the model's reply is held to a JSON schema that can only name TidyAI's built-in actions. For pictures and videos it only describes what it sees. Rust code turns that into a plan of folders to create, files to move or rename, and new copies to save. There is no step that deletes a file, and the model has no shell.
+- **The model picks, Rust plans.** For a folder, the model's reply is held to a JSON schema that can only name TidyAI's built-in actions. For pictures and videos it only describes what it sees. Rust code turns that into a plan of folders to create, files to move or rename, and new copies to save. There is no step that deletes a file (undo removes folders the run made, only once they are empty), and the model has no shell.
 - **One policy gate.** Every step is checked against the folders you allowed, with symlinks resolved, and again just before it runs.
 - **Human approval.** Nothing runs until you've seen the full list of changes.
 - **Journal first.** Each operation is written to disk before it runs, so a run can be undone, even after a crash.
@@ -177,7 +177,7 @@ A plan looks like this:
 | Memories | ✅ Collages, framed photos and videos in four styles | |
 | Videos | ✅ Film mode, TV shows, AI tools, edited copies | Previews of AVI and WMV |
 | Reports | ✅ Saved as a self-contained page, names hidden by default | PDF export |
-| Preview, history and undo | ✅ Saved to disk per run, undo also after a crash or after the folder was removed from TidyAI | Moves across drives, removing empty folders on undo |
+| Preview, history and undo | ✅ Saved to disk per run, undo also after a crash or after the folder was removed from TidyAI | Moves across drives |
 | Windows | ✅ On the Microsoft Store, with "Open in TidyAI" in File Explorer | Signed installer outside the Store |
 | macOS and Linux | ✅ Built and tested in CI | Published packages |
 
@@ -256,6 +256,7 @@ tidyai/
 │   │   ├── videos/         # Videos: file details, kinds, film list, private details
 │   │   ├── report/         # Read-only folder statistics and the shareable page
 │   │   ├── tools/          # Facts gathered from disk for the model and the UI
+│   │   ├── empty.rs        # Folders that a run or an undo leaves empty
 │   │   ├── scan.rs         # Walks a folder and its subfolders
 │   │   ├── skills.rs       # The built-in folder actions
 │   │   └── advice.rs       # Recommendations, and checks on what the model says

@@ -2,6 +2,7 @@
 
 use crate::{
     agent::Step,
+    empty,
     pictures::worker::{self, Job},
     policy::Policy,
 };
@@ -50,6 +51,17 @@ pub fn apply(policy: &Policy, step: &Step) -> io::Result<()> {
             refuse_if_exists(to)?;
             fs::rename(part, to)
         }
+        Step::SetFolderAside { from, to } => {
+            // Something may have been saved there since the files were moved.
+            if !empty::has_no_files(from) {
+                return Err(io::ErrorKind::DirectoryNotEmpty.into());
+            }
+            refuse_if_exists(to)?;
+            if let Some(parent) = to.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::rename(from, to)
+        }
         Step::SaveText { to, text } => write_new(to, |part| fs::write(part, text)),
     }
 }
@@ -85,6 +97,11 @@ pub fn discard(policy: &Policy, step: &Step) -> io::Result<()> {
     if !file.symlink_metadata()?.is_file() {
         return Err(io::Error::other("it is no longer the file TidyAI made"));
     }
+    recycle(file)
+}
+
+/// Moves a file or folder to the recycle bin.
+pub fn recycle(path: &Path) -> io::Result<()> {
     #[allow(unused_mut)]
     let mut bin = trash::TrashContext::default();
     // The other way asks Finder, which needs a permission prompt.
@@ -93,7 +110,7 @@ pub fn discard(policy: &Policy, step: &Step) -> io::Result<()> {
         use trash::macos::{DeleteMethod, TrashContextExtMacos};
         bin.set_delete_method(DeleteMethod::NsFileManager);
     }
-    bin.delete(file).map_err(io::Error::other)
+    bin.delete(path).map_err(io::Error::other)
 }
 
 fn refuse_if_exists(path: &Path) -> io::Result<()> {

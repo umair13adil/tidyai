@@ -9,12 +9,17 @@
 //!   enough on disk to undo what was done.
 
 use crate::{
-    agent::Step, executor, journal, pictures::plan::is_picture, policy::Policy,
-    report::is_online_only, skills::Skill, videos::list::is_video,
+    agent::Step,
+    empty, executor, journal,
+    pictures::plan::{COPIES, is_picture},
+    policy::Policy,
+    report::is_online_only,
+    skills::{self, Skill},
+    videos::list::is_video,
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, OpenOptions},
     io::{self, BufRead, Write},
     path::{Path, PathBuf},
@@ -75,6 +80,19 @@ struct StepLine {
     step: Option<Step>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
+    /// The folders this step has to make first. None in records made before 1.5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    created: Option<Vec<PathBuf>>,
+}
+
+/// A step with its latest state.
+struct Recorded {
+    /// Its number in the journal.
+    i: usize,
+    step: Step,
+    state: StepState,
+    error: Option<String>,
+    created: Option<Vec<PathBuf>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -110,6 +128,8 @@ pub struct RunChanges {
     /// The first changes, in the order they were made. New folders are left out.
     pub changes: Vec<Change>,
     pub total: usize,
+    /// Folders the run left without files, which are in the backup folder now.
+    pub folders_aside: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -138,7 +158,7 @@ fn pending_step_ran(step: &Step) -> bool {
     let exists = |p: &Path| p.symlink_metadata().is_ok();
     match step {
         Step::CreateFolder { path } => exists(path),
-        Step::Move { from, to } => !exists(from) && exists(to),
+        Step::Move { from, to } | Step::SetFolderAside { from, to } => !exists(from) && exists(to),
         Step::Rename { path, new_name } => !exists(path) && exists(&path.with_file_name(new_name)),
         Step::SaveCopy { to, .. }
         | Step::CleanVideo { to, .. }
@@ -216,6 +236,23 @@ impl Store {
         Ok(())
     }
 
+    fn append_state(
+        &self,
+        id: &str,
+        i: usize,
+        state: StepState,
+        error: Option<String>,
+    ) -> io::Result<()> {
+        let line = StepLine {
+            i,
+            state,
+            step: None,
+            error,
+            created: None,
+        };
+        self.append(id, &line)
+    }
+
     /// A crash can cut the last line short. End it, so the next line stays readable.
     fn end_cut_off_line(&self, id: &str) -> io::Result<()> {
         let file = self.dir(id).join("steps.jsonl");
@@ -226,13 +263,13 @@ impl Store {
     }
 
     /// Each step with its latest state, in plan order.
-    fn steps(&self, id: &str) -> io::Result<Vec<(Step, StepState, Option<String>)>> {
+    fn steps(&self, id: &str) -> io::Result<Vec<Recorded>> {
         let file = match fs::File::open(self.dir(id).join("steps.jsonl")) {
             Ok(f) => f,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(e),
         };
-        let mut steps: BTreeMap<usize, (Step, StepState, Option<String>)> = BTreeMap::new();
+        let mut steps: BTreeMap<usize, Recorded> = BTreeMap::new();
         for line in io::BufReader::new(file).lines() {
             // A crash can cut the last line short; everything before it still counts.
             let Ok(line) = serde_json::from_str::<StepLine>(&line?) else {
@@ -240,11 +277,18 @@ impl Store {
             };
             match (line.step, steps.get_mut(&line.i)) {
                 (Some(step), _) => {
-                    steps.insert(line.i, (step, line.state, line.error));
+                    let recorded = Recorded {
+                        i: line.i,
+                        step,
+                        state: line.state,
+                        error: line.error,
+                        created: line.created,
+                    };
+                    steps.insert(line.i, recorded);
                 }
                 (None, Some(entry)) => {
-                    entry.1 = line.state;
-                    entry.2 = line.error;
+                    entry.state = line.state;
+                    entry.error = line.error;
                 }
                 (None, None) => {}
             }
@@ -278,44 +322,29 @@ impl Store {
         self.write_meta(&meta)?;
 
         let (mut moved, mut skipped, mut folders) = (0, 0, 0);
+        let mut left = BTreeSet::new();
         let mut stopped = false;
         for (i, step) in steps.iter().enumerate() {
             if !on_step(i) {
                 stopped = true;
                 break;
             }
-            self.append(
-                &meta.id,
-                &StepLine {
-                    i,
-                    state: StepState::Pending,
-                    step: Some(step.clone()),
-                    error: None,
-                },
-            )?;
-            let (state, error) = match executor::apply(policy, step) {
-                Ok(()) => {
-                    match step {
-                        Step::CreateFolder { .. } => folders += 1,
-                        _ => moved += 1,
-                    }
-                    (StepState::Done, None)
+            let done = self.run_step(policy, &meta, i, step)?;
+            match step {
+                _ if !done => skipped += 1,
+                Step::CreateFolder { .. } => folders += 1,
+                Step::Move { from, .. } => {
+                    moved += 1;
+                    left.extend(from.parent());
                 }
-                Err(e) => {
-                    skipped += 1;
-                    (StepState::Skipped, Some(e.to_string()))
-                }
-            };
-            self.append(
-                &meta.id,
-                &StepLine {
-                    i,
-                    state,
-                    step: None,
-                    error,
-                },
-            )?;
+                _ => moved += 1,
+            }
         }
+        // The files are in place, so a folder that can't be cleaned up is no reason
+        // to report the run as failed.
+        let aside = self
+            .set_folders_aside(policy, &meta, steps.len(), left)
+            .unwrap_or(0);
 
         meta.status = RunStatus::Done;
         meta.finished_at = Some(now());
@@ -328,6 +357,11 @@ impl Store {
         }
         let label = if stopped { "Stopped" } else { "Applied" };
         meta.trace.push(trace(label, summary));
+        if aside > 0 {
+            let folders = skills::count_of(aside, "empty folder");
+            let moved = format!("{folders} moved to {}", empty::BACKUP);
+            meta.trace.push(trace("Cleaned up", moved));
+        }
         self.write_meta(&meta)?;
         Ok(RunResult {
             run_id: meta.id.clone(),
@@ -339,7 +373,56 @@ impl Store {
         })
     }
 
-    /// Put files back, newest step first. Folders TidyAI created are left in place.
+    /// Runs one step, recorded before and after. Returns whether it worked.
+    fn run_step(&self, policy: &Policy, meta: &RunMeta, i: usize, step: &Step) -> io::Result<bool> {
+        let folder = match step {
+            Step::CreateFolder { path } => Some(path.as_path()),
+            _ => step.target_folder(),
+        };
+        self.append(
+            &meta.id,
+            &StepLine {
+                i,
+                state: StepState::Pending,
+                step: Some(step.clone()),
+                error: None,
+                created: folder.map(|f| empty::missing(&meta.folder, f)),
+            },
+        )?;
+        let error = executor::apply(policy, step).err().map(|e| e.to_string());
+        let done = error.is_none();
+        let state = if done {
+            StepState::Done
+        } else {
+            StepState::Skipped
+        };
+        self.append_state(&meta.id, i, state, error)?;
+        Ok(done)
+    }
+
+    /// Moves the folders in `left` that have no files anymore to the backup folder.
+    /// Returns how many. `next` is the number of the first of these steps.
+    fn set_folders_aside(
+        &self,
+        policy: &Policy,
+        meta: &RunMeta,
+        next: usize,
+        left: BTreeSet<&Path>,
+    ) -> io::Result<u64> {
+        let folders = empty::emptied(&meta.folder, left, |f| policy.may_set_aside(f));
+        let mut aside = 0;
+        for (n, from) in folders.into_iter().enumerate() {
+            let Some(to) = empty::backup_place(&meta.folder, &from) else {
+                continue;
+            };
+            let step = Step::SetFolderAside { from, to };
+            aside += u64::from(self.run_step(policy, meta, next + n, &step)?);
+        }
+        Ok(aside)
+    }
+
+    /// Put files back, newest step first. Folders the run emptied come back, and
+    /// folders it created are removed if nothing else is in them.
     ///
     /// The run only counts as undone once nothing is left to put back. If a file
     /// can't be restored now (it is open, or its old name is taken), the reason is
@@ -353,7 +436,25 @@ impl Store {
         self.end_cut_off_line(id)?;
         let policy = Policy::for_undo(meta.folder.clone());
         let steps = self.steps(id)?;
-        for (i, (step, state, _)) in steps.iter().enumerate().rev() {
+        for Recorded { i, step, state, .. } in steps.iter().rev() {
+            let i = *i;
+            if let Step::SetFolderAside { from, to } = step {
+                let ran = match state {
+                    StepState::Done => true,
+                    StepState::Pending => pending_step_ran(step),
+                    StepState::Skipped | StepState::Undone => false,
+                };
+                if ran && policy.check_step(step).is_ok() {
+                    // Putting files back makes the folders they need, so a problem
+                    // here doesn't hold up the undo.
+                    let (state, error) = match empty::bring_back(to, from) {
+                        Ok(()) => (StepState::Undone, None),
+                        Err(e) => (StepState::Done, Some(e.to_string())),
+                    };
+                    self.append_state(id, i, state, error)?;
+                }
+                continue;
+            }
             let inverse = journal::inverse(step);
             if inverse.is_none() && step.new_file().is_none() {
                 continue;
@@ -391,16 +492,15 @@ impl Store {
                     }
                 }
             };
-            self.append(
-                id,
-                &StepLine {
-                    i,
-                    state,
-                    step: None,
-                    error,
-                },
-            )?;
+            self.append_state(id, i, state, error)?;
         }
+        for folder in created_folders(&steps) {
+            let path = folder.clone();
+            if policy.check_step(&Step::CreateFolder { path }).is_ok() {
+                empty::remove_if_empty(&folder);
+            }
+        }
+        empty::remove_if_empty(&meta.folder.join(empty::BACKUP));
         let mut detail = format!("{} put back", result.restored);
         if result.failed > 0 {
             detail.push_str(&format!(", {} could not be put back", result.failed));
@@ -433,27 +533,20 @@ impl Store {
             }
             self.end_cut_off_line(&id)?;
             (meta.moved, meta.skipped, meta.new_folders) = (0, 0, 0);
-            for (i, (step, state, _)) in self.steps(&id)?.iter().enumerate() {
-                let mut state = *state;
+            for Recorded { i, step, state, .. } in self.steps(&id)? {
+                let mut state = state;
                 if state == StepState::Pending {
-                    let ran = pending_step_ran(step);
+                    let ran = pending_step_ran(&step);
                     state = if ran {
                         StepState::Done
                     } else {
                         StepState::Skipped
                     };
                     let error = (!ran).then(|| "TidyAI closed before this step".to_string());
-                    self.append(
-                        &id,
-                        &StepLine {
-                            i,
-                            state,
-                            step: None,
-                            error,
-                        },
-                    )?;
+                    self.append_state(&id, i, state, error)?;
                 }
                 match (state, step) {
+                    (_, Step::SetFolderAside { .. }) => {}
                     (StepState::Done, Step::CreateFolder { .. }) => meta.new_folders += 1,
                     (StepState::Done, _) => meta.moved += 1,
                     (StepState::Skipped, _) => meta.skipped += 1,
@@ -511,15 +604,25 @@ impl Store {
     pub fn changes(&self, id: &str, limit: usize) -> io::Result<RunChanges> {
         let meta = self.read_meta(id)?;
         let mut steps = self.steps(id)?;
-        steps.retain(|(step, ..)| !matches!(step, Step::CreateFolder { .. }));
+        let aside = |r: &&Recorded| {
+            r.state == StepState::Done && matches!(r.step, Step::SetFolderAside { .. })
+        };
+        let folders_aside = steps.iter().filter(aside).count();
+        steps.retain(|r| {
+            !matches!(
+                r.step,
+                Step::CreateFolder { .. } | Step::SetFolderAside { .. }
+            )
+        });
         Ok(RunChanges {
             folder: meta.folder,
             undone: meta.status == RunStatus::Undone,
             total: steps.len(),
+            folders_aside,
             changes: steps
                 .into_iter()
                 .take(limit)
-                .map(|(step, state, error)| change(step, state, error))
+                .map(|r| change(r.step, r.state, r.error))
                 .collect(),
         })
     }
@@ -550,9 +653,35 @@ impl Store {
     }
 }
 
+/// The folders a run made, innermost first.
+fn created_folders(steps: &[Recorded]) -> Vec<PathBuf> {
+    let mut folders = BTreeSet::new();
+    for r in steps {
+        match (&r.created, &r.step) {
+            (Some(created), _) => folders.extend(created.iter().cloned()),
+            (None, Step::CreateFolder { path }) if r.state != StepState::Skipped => {
+                folders.insert(path.clone());
+            }
+            _ => {}
+        }
+        // The folder for copies is always TidyAI's own. For a file the window made,
+        // it is there before the run starts.
+        if let Some(folder) = r.step.new_file().and_then(Path::parent)
+            && let Some(copies) = folder.ancestors().find(|a| a.ends_with(COPIES))
+        {
+            let ours = folder.ancestors().take_while(|a| a.starts_with(copies));
+            folders.extend(ours.map(Path::to_path_buf));
+        }
+    }
+    // A folder sorts before what is in it.
+    folders.into_iter().rev().collect()
+}
+
 fn change(step: Step, state: StepState, error: Option<String>) -> Change {
     let (kind, from, to) = match step {
-        Step::Move { from, to } => (ChangeKind::Move, Some(from), to),
+        Step::Move { from, to } | Step::SetFolderAside { from, to } => {
+            (ChangeKind::Move, Some(from), to)
+        }
         Step::Rename { path, new_name } => {
             let to = path.with_file_name(new_name);
             (ChangeKind::Rename, Some(path), to)
@@ -745,6 +874,196 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
         assert!(run.stopped && b_left);
         assert_eq!((run.moved, undo.restored), (1, 1));
+    }
+
+    /// Every folder and file below `dir`, folders with a slash at the end.
+    fn everything(dir: &Path) -> BTreeSet<String> {
+        fn walk(dir: &Path, root: &Path, out: &mut BTreeSet<String>) {
+            for e in fs::read_dir(dir).unwrap().map(Result::unwrap) {
+                let path = e.path();
+                let name = path.strip_prefix(root).unwrap().to_string_lossy();
+                let name = name.replace('\\', "/");
+                if path.is_dir() {
+                    out.insert(name + "/");
+                    walk(&path, root, out);
+                } else {
+                    out.insert(name);
+                }
+            }
+        }
+        let mut out = BTreeSet::new();
+        walk(dir, dir, &mut out);
+        out
+    }
+
+    /// Two subfolders that a run empties, one that keeps a file and one that was
+    /// empty all along. Returns the steps that take the PDFs out.
+    fn subfolders(name: &str) -> (PathBuf, PathBuf, Store, Vec<Step>) {
+        let base = std::env::temp_dir().join(format!("tidy-aside-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let folder = base.join("folder");
+        for f in ["old/deep/a.pdf", "old/b.pdf", "x/deep/c.pdf", "mixed/d.pdf"] {
+            fs::create_dir_all(folder.join(f).parent().unwrap()).unwrap();
+            fs::write(folder.join(f), f).unwrap();
+        }
+        fs::write(folder.join("x/keep.txt"), b"k").unwrap();
+        fs::write(folder.join("mixed/keep.txt"), b"k").unwrap();
+        fs::create_dir_all(folder.join("always empty")).unwrap();
+        let pdfs = folder.join("Sorted").join("PDFs");
+        let mut steps = vec![Step::CreateFolder { path: pdfs.clone() }];
+        for f in ["old/deep/a.pdf", "old/b.pdf", "x/deep/c.pdf", "mixed/d.pdf"] {
+            let from = folder.join(f);
+            let to = pdfs.join(from.file_name().unwrap());
+            steps.push(Step::Move { from, to });
+        }
+        let store = Store::new(base.join("journal"));
+        (base, folder, store, steps)
+    }
+
+    #[test]
+    fn emptied_folders_go_to_the_backup_and_undo_leaves_no_trace() {
+        let (base, folder, store, steps) = subfolders("all");
+        let before = everything(&folder);
+        let policy = Policy::new(vec![folder.clone()]);
+        let run = store
+            .apply(&policy, meta(&folder), &steps, |_| true)
+            .unwrap();
+        let after = everything(&folder);
+        let listed = store.changes(&run.run_id, 10).unwrap();
+        let undo = store.undo(&run.run_id).unwrap();
+        let end = everything(&folder);
+        fs::remove_dir_all(&base).unwrap();
+        assert_eq!((run.moved, listed.total, listed.folders_aside), (4, 4, 2));
+        let expected = [
+            "Sorted/",
+            "Sorted/PDFs/",
+            "Sorted/PDFs/a.pdf",
+            "Sorted/PDFs/b.pdf",
+            "Sorted/PDFs/c.pdf",
+            "Sorted/PDFs/d.pdf",
+            "_tidyAI_backup/",
+            "_tidyAI_backup/deep/",
+            "_tidyAI_backup/old/",
+            "_tidyAI_backup/old/deep/",
+            "always empty/",
+            "mixed/",
+            "mixed/keep.txt",
+            "x/",
+            "x/keep.txt",
+        ];
+        assert_eq!(after, expected.map(String::from).into());
+        assert_eq!((undo.restored, undo.failed), (4, 0));
+        assert_eq!(end, before);
+    }
+
+    #[test]
+    fn undo_keeps_what_the_user_added() {
+        let (base, folder, store, steps) = subfolders("added");
+        let policy = Policy::new(vec![folder.clone()]);
+        let run = store
+            .apply(&policy, meta(&folder), &steps, |_| true)
+            .unwrap();
+        // A new file in a new folder, a file in the backup, and the old folder again.
+        fs::write(folder.join("Sorted/mine.txt"), b"1").unwrap();
+        fs::write(folder.join("_tidyAI_backup/deep/mine.txt"), b"2").unwrap();
+        fs::create_dir(folder.join("old")).unwrap();
+        fs::write(folder.join("old/mine.txt"), b"3").unwrap();
+        let undo = store.undo(&run.run_id).unwrap();
+        let end = everything(&folder);
+        fs::remove_dir_all(&base).unwrap();
+        assert_eq!((undo.restored, undo.failed), (4, 0));
+        for f in [
+            "Sorted/mine.txt",
+            "x/deep/mine.txt",
+            "x/deep/c.pdf",
+            "old/mine.txt",
+            "old/deep/a.pdf",
+        ] {
+            assert!(end.contains(f), "{f} is not in {end:?}");
+        }
+        assert!(!end.contains("Sorted/PDFs/") && !end.contains("_tidyAI_backup/"));
+    }
+
+    #[test]
+    fn two_runs_share_the_backup_folder() {
+        let (base, folder, store, steps) = subfolders("two");
+        let policy = Policy::new(vec![folder.clone()]);
+        let first = store
+            .apply(&policy, meta(&folder), &steps, |_| true)
+            .unwrap();
+        // The same folder comes back and is emptied again.
+        fs::create_dir(folder.join("old")).unwrap();
+        fs::write(folder.join("old/e.pdf"), b"e").unwrap();
+        let between = everything(&folder);
+        let again = [Step::Move {
+            from: folder.join("old/e.pdf"),
+            to: folder.join("Sorted/PDFs/e.pdf"),
+        }];
+        let second = store
+            .apply(&policy, meta(&folder), &again, |_| true)
+            .unwrap();
+        let numbered = folder.join("_tidyAI_backup/old (2)").is_dir();
+        store.undo(&second.run_id).unwrap();
+        let undone = everything(&folder);
+        store.undo(&first.run_id).unwrap();
+        let backup = folder.join("_tidyAI_backup").exists();
+        let new = folder.join("Sorted").exists();
+        fs::remove_dir_all(&base).unwrap();
+        assert!(numbered);
+        assert_eq!(undone, between);
+        assert!(!backup && !new);
+    }
+
+    #[test]
+    fn folders_that_others_rely_on_stay() {
+        let (base, folder, store, steps) = subfolders("kept");
+        // "old/deep" is also one of TidyAI's folders, and "x/deep" is like Documents.
+        let policy = Policy::new(vec![folder.clone(), folder.join("old/deep")])
+            .keeping(vec![folder.join("x/deep")]);
+        let run = store
+            .apply(&policy, meta(&folder), &steps, |_| true)
+            .unwrap();
+        let there = ["old/deep", "x/deep"].map(|f| folder.join(f).is_dir());
+        let aside = store.changes(&run.run_id, 10).unwrap().folders_aside;
+        fs::remove_dir_all(&base).unwrap();
+        assert_eq!((aside, there), (0, [true, true]));
+    }
+
+    #[test]
+    fn undo_cleans_up_after_a_crash_and_after_older_versions() {
+        let (base, folder, store, steps) = subfolders("crash");
+        let before = everything(&folder);
+        let policy = Policy::new(vec![folder.clone()]);
+        let mut ends = Vec::new();
+        for old in [false, true] {
+            let run = store
+                .apply(&policy, meta(&folder), &steps, |_| true)
+                .unwrap();
+            if old {
+                // Version 1.4 didn't record which folders it made.
+                let file = store.dir(&run.run_id).join("steps.jsonl");
+                let text = fs::read_to_string(&file).unwrap();
+                let mut lines = Vec::new();
+                for line in text.lines() {
+                    let mut line: serde_json::Value = serde_json::from_str(line).unwrap();
+                    line.as_object_mut().unwrap().remove("created");
+                    lines.push(line.to_string());
+                }
+                fs::write(&file, lines.join("\n") + "\n").unwrap();
+            } else {
+                crash(&store, &run.run_id, 1);
+                store.recover().unwrap();
+                assert_eq!(store.read_meta(&run.run_id).unwrap().moved, 4);
+            }
+            store.undo(&run.run_id).unwrap();
+            ends.push(everything(&folder));
+        }
+        fs::remove_dir_all(&base).unwrap();
+        assert_eq!(ends[0], before);
+        // Only the folder that was planned is known, not the one around it.
+        let mut with_parent = before;
+        with_parent.insert("Sorted/".into());
+        assert_eq!(ends[1], with_parent);
     }
 
     #[test]

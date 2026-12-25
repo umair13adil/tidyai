@@ -205,7 +205,7 @@ export function Preview({ plan, onCancel, onApplied, onRestyled }: Props) {
             <ProgressBar value={progress ? Math.floor((progress.done / progress.total) * 100) : null} label="Applying changes" />
           </div>
         ) : (
-          <span className="small spacer">{readOnly ? "" : "Every change is recorded, so you can undo all of it later."}</span>
+          <span className="small spacer">{readOnly ? "" : `Every change is recorded, so you can undo all of it later.${verb === "rename" ? "" : " Folders left empty go to “_tidyAI_backup”."}`}</span>
         )}
         {readOnly ? (
           <button type="button" className="btn btn-primary" onClick={onCancel}>
