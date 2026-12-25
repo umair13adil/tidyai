@@ -26,7 +26,7 @@
 <p align="center"><img src="docs/store/screenshot-1-overview.png" alt="A Downloads folder in TidyAI: 33 files by type, and recommended next steps such as finding duplicates and setting installers aside" width="820"></p>
 
 > [!NOTE]
-> TidyAI is in early development. The current version is 1.5.1. On Windows, [get it from the Microsoft Store](https://apps.microsoft.com/store/detail/9N3MSSG04DLT?cid=DevShareMCLPCS). On macOS and Linux, [build it from source](#build-from-source) for now. See [Status](#status).
+> TidyAI is in early development. This page describes version 1.5.1, and the Microsoft Store can be a version behind. On Windows, [get it from the Microsoft Store](https://apps.microsoft.com/store/detail/9N3MSSG04DLT?cid=DevShareMCLPCS). On macOS and Linux, [build it from source](#build-from-source) for now. See [Status](#status).
 
 ## What TidyAI does
 
@@ -35,10 +35,10 @@
 | **[Folders](#folders)** | See what is in a folder and its subfolders, get recommendations, sort by type or month, rename documents by content, set duplicates and installers aside |
 | **[Files](#files)** | Browse everything newest, oldest, recently opened, least used, largest or by type first |
 | **[Images](#images)** | Rename photos by what they show, sort by subject, find by description, copy text, find look-alikes and blurry shots, edit copies |
-| **[Memories](#memories)** | Turn photos into collages, framed photos and animated videos |
+| **[Memories](#memories)** | Turn photos into collages, framed photos and animated videos with music, and open them again later |
 | **[Videos](#videos)** | Tell phone clips, TV shows and films apart, sort films by genre or year, clean up names, make smaller copies |
 | **[Reports](#reports)** | See what takes up space in any folder, and share the result as one web page |
-| **[Changes and History](#preview-apply-undo)** | Check every change first, see what changed afterwards, and undo a whole run |
+| **[Changes and History](#preview-apply-undo)** | Check every change first, see what changed afterwards, set emptied folders aside, and undo a whole run |
 
 You can click a suggestion or ask in plain words:
 
@@ -180,10 +180,10 @@ A plan looks like this:
 | Folders | ✅ Recommendations and built-in actions across all subfolders, typed requests | Requests with several steps, bulk rename by pattern, scans on macOS and Linux |
 | Files | ✅ Six orders and four views | |
 | Images | ✅ AI tools, organizing, edited copies, PDF | Background removal, HEIC on Linux |
-| Memories | ✅ Collages, framed photos and videos in four styles | |
+| Memories | ✅ Collages, framed photos and videos in four styles, six built-in tunes, and a list of the moments found and made | |
 | Videos | ✅ Film mode, TV shows, AI tools, edited copies | Previews of AVI and WMV |
 | Reports | ✅ Saved as a self-contained page, names hidden by default | PDF export |
-| Preview, history and undo | ✅ Saved to disk per run, undo also after a crash or after the folder was removed from TidyAI | Moves across drives |
+| Preview, history and undo | ✅ Saved to disk per run, undo also after a crash or after the folder was removed from TidyAI, emptied folders set aside and brought back | Moves across drives |
 | Windows | ✅ On the Microsoft Store, with "Open in TidyAI" in File Explorer | Signed installer outside the Store |
 | macOS and Linux | ✅ Built and tested in CI | Published packages |
 
@@ -266,7 +266,8 @@ tidyai/
 │   │   ├── empty.rs        # Folders that a run or an undo leaves empty
 │   │   ├── scan.rs         # Walks a folder and its subfolders
 │   │   ├── skills.rs       # The built-in folder actions
-│   │   └── advice.rs       # Recommendations, and checks on what the model says
+│   │   ├── advice.rs       # Recommendations, and checks on what the model says
+│   │   └── album.rs        # The moments and memories kept in the menu
 │   ├── engine/             # llama-server and its libraries (downloaded, not committed)
 │   ├── faces/              # Small face-finding model for Memories
 │   ├── explorer-menu/      # "Open in TidyAI" in File Explorer
@@ -310,6 +311,7 @@ TidyAI works directly with your files, so safety matters. If you find a security
 - [Qwen](https://huggingface.co/Qwen) for the open model weights
 - [Mediabunny](https://github.com/Vanilagy/mediabunny) for reading and converting videos
 - [Wikidata](https://www.wikidata.org) for the film list
+- [MuseScore_General](https://musescore.org) SoundFont for the instruments in the built-in tunes ([license](src/assets/music/LICENSE))
 - [PD12M](https://huggingface.co/datasets/Spawning/PD12M) for the public domain photos in the screenshots
 
 ## License
