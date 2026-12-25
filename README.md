@@ -11,6 +11,10 @@
 </p>
 
 <p align="center">
+  <a href="https://apps.microsoft.com/store/detail/9N3MSSG04DLT?cid=DevShareMCLPCS"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Get TidyAI from the Microsoft Store" width="200"></a>
+</p>
+
+<p align="center">
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-0F766E"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-14B8A6">
   <img alt="Status" src="https://img.shields.io/badge/status-early%20development-FCD34D">
@@ -22,7 +26,7 @@
 <p align="center"><img src="docs/store/screenshot-1-overview.png" alt="A Downloads folder in TidyAI: 33 files by type, and recommended next steps such as finding duplicates and setting installers aside" width="820"></p>
 
 > [!NOTE]
-> TidyAI is in early development. The current version is 1.4.0. There is no public download yet, so for now you [build it from source](#build-from-source). See [Status](#status).
+> TidyAI is in early development. The current version is 1.4.0. On Windows, [get it from the Microsoft Store](https://apps.microsoft.com/store/detail/9N3MSSG04DLT?cid=DevShareMCLPCS). On macOS and Linux, [build it from source](#build-from-source) for now. See [Status](#status).
 
 ## What TidyAI does
 
@@ -174,18 +178,20 @@ A plan looks like this:
 | Videos | ✅ Film mode, TV shows, AI tools, edited copies | Previews of AVI and WMV |
 | Reports | ✅ Saved as a self-contained page, names hidden by default | PDF export |
 | Preview, history and undo | ✅ Saved to disk per run, undo also after a crash or after the folder was removed from TidyAI | Moves across drives, removing empty folders on undo |
-| Windows | ✅ Installer and Microsoft Store package, both with "Open in TidyAI" in File Explorer | Store release, signed installer |
+| Windows | ✅ On the Microsoft Store, with "Open in TidyAI" in File Explorer | Signed installer outside the Store |
 | macOS and Linux | ✅ Built and tested in CI | Published packages |
 
 ## Download
 
-There is no public release yet. Installers will be on the [Releases](https://github.com/umair13adil/tidyai/releases) page, and a Microsoft Store version is being prepared.
+**Windows:** TidyAI is free on the [Microsoft Store](https://apps.microsoft.com/store/detail/9N3MSSG04DLT?cid=DevShareMCLPCS). It needs Windows 10 (version 2004 or later) or Windows 11, on a 64-bit PC.
 
-| Planned platform | Package | GPU acceleration |
+**macOS and Linux:** there are no packages yet, so [build it from source](#build-from-source). Packages will be on the [Releases](https://github.com/umair13adil/tidyai/releases) page.
+
+| Platform | Package | GPU acceleration |
 |---|---|---|
-| Windows 10/11 | Microsoft Store, `.exe` | Vulkan (most integrated and dedicated GPUs) |
-| macOS (Apple Silicon) | `.dmg` | Metal |
-| Linux | `.AppImage` / `.deb` | Vulkan or CPU |
+| Windows 10/11 | [Microsoft Store](https://apps.microsoft.com/store/detail/9N3MSSG04DLT?cid=DevShareMCLPCS) | Vulkan (most integrated and dedicated GPUs) |
+| macOS (Apple Silicon) | `.dmg`, planned | Metal |
+| Linux | `.AppImage` / `.deb`, planned | Vulkan or CPU |
 
 ### AI models
 
@@ -272,7 +278,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit together
 - [x] Rename documents by content, find duplicates, folder reports
 - [x] Model picker for 4 GB to 16 GB machines
 - [x] Images, Memories and Videos
-- [ ] Microsoft Store release
+- [x] Microsoft Store release
 - [ ] Linux packages
 - [ ] Signed installers and auto-update
 - [ ] Translations
