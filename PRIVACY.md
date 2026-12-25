@@ -30,7 +30,7 @@ These stay on your computer, in TidyAI's own data folders:
 - your settings, the folders you added and how you like files to be named
 - the tasks you repeat and your latest requests, which you can clear or turn off in Settings
 - the AI models you downloaded
-- for large folders you added: the names, folders, sizes and dates of the files in them, so the folder opens faster the next time. Rescan replaces this, and removing the folder from TidyAI in Settings deletes it
+- for folders you added that are large or slow to read: the names, folders, sizes and dates of the files in them, so the folder opens faster the next time. Rescan replaces this, and removing the folder from TidyAI in Settings deletes it
 - the AI model's latest suggestions for each folder, and for videos what the file says about itself, such as its length, date and camera, and whether there is a location. Both are deleted with the folder too
 - a short description of each picture the AI model has looked at, with a suggested name, a group and a few search words, so it doesn't have to look again. The picture itself, its name and its folder are not stored with it. You can remove these descriptions in Images
 - for photos checked for faces: where the faces are, the size and sharpness of the photo, and a small code to find near copies. No picture of a face and nothing that identifies a person is stored. The same button in Images removes this
