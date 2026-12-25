@@ -23,6 +23,7 @@ pub mod pictures;
 pub mod policy;
 pub mod recent;
 pub mod report;
+pub mod saved;
 pub mod scan;
 pub mod settings;
 pub mod skills;
@@ -108,6 +109,7 @@ pub fn run() {
                 settings: data.join("settings.json"),
                 memory: data.join("memory.json"),
                 journal: data.join("journal"),
+                scans: data.join("scans"),
                 models: data.join("models"),
                 logs: p.app_log_dir().unwrap_or_else(|_| data.join("logs")),
                 home: p.home_dir()?,
@@ -188,6 +190,7 @@ pub fn run() {
             app::add_folder,
             app::take_opened_folder,
             app::scan_folder,
+            app::rescan_folder,
             files::list_files,
             files::set_file_view,
             app::suggestions,

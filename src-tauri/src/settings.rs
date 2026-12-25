@@ -60,13 +60,17 @@ impl Settings {
     }
 }
 
-/// Write to a temporary file first, so a crash never leaves half a file.
 pub fn write_json(value: &impl Serialize, file: &Path) -> io::Result<()> {
+    write_file(&serde_json::to_vec_pretty(value)?, file)
+}
+
+/// Write to a temporary file first, so a crash never leaves half a file.
+pub fn write_file(bytes: &[u8], file: &Path) -> io::Result<()> {
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;
     }
     let tmp = file.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_vec_pretty(value)?)?;
+    fs::write(&tmp, bytes)?;
     fs::rename(tmp, file)
 }
 

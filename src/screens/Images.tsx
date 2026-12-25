@@ -7,7 +7,7 @@ import { ProgressBar } from "../components/ui";
 import { WorkProgress } from "../components/WorkProgress";
 import { album, type Kept } from "../lib/album";
 import { pictures, useVision, type Action, type Listing, type Moment, type PictureFile, type PicturePreview, type Remembered } from "../lib/pictures";
-import { chooseFolder, countOf, describeDownload, errorText, formatBytes, percentOf, tidy, useRefresh, type Refresh } from "../lib/service";
+import { chooseFolder, countOf, describeDownload, describeScan, errorText, formatBytes, percentOf, tidy, useRefresh, type Refresh } from "../lib/service";
 import type { AllowedFolder, RunResult } from "../lib/types";
 import { ImagesPreview } from "./ImagesPreview";
 import { Moments } from "./Moments";
@@ -182,6 +182,7 @@ function Browse({ folder, folders, refresh, onFolder, onAddFolder, onPlan, onMem
   const [seen, setSeen] = useState<Remembered>({ described: 0, checkedForFaces: 0 });
   const [people, setPeople] = useState(false);
   const [offered, setOffered] = useState(true);
+  const [rescans, setRescans] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -220,7 +221,7 @@ function Browse({ folder, folders, refresh, onFolder, onAddFolder, onPlan, onMem
     return () => {
       live = false;
     };
-  }, [folder, subfolders, refresh, offered]);
+  }, [folder, subfolders, refresh, offered, rescans]);
 
   const visible = useMemo(() => (listing?.pictures ?? []).filter((p) => !found || found.paths.has(p.path)), [listing, found]);
   // The selection wins, then the search result, then everything.
@@ -241,6 +242,13 @@ function Browse({ folder, folders, refresh, onFolder, onAddFolder, onPlan, onMem
       setBusy(false);
       pictures.seen().then(setSeen, () => {});
     }
+  }
+
+  async function rescan() {
+    setListing(null);
+    await tidy.rescanFolder(folder);
+    await load();
+    setRescans((n) => n + 1);
   }
 
   const plan = async (action: Action, request: string | null = null) => onPlan(await pictures.preview(scope, action, request), action);
@@ -322,6 +330,10 @@ function Browse({ folder, folders, refresh, onFolder, onAddFolder, onPlan, onMem
             </option>
           ))}
         </select>
+        <button type="button" className="btn btn-sm" disabled={busy || (!listing && !error)} title="Look through the folder again" onClick={() => void run(rescan)}>
+          <Icon name="rescan" size={16} />
+          Rescan
+        </button>
         <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onAddFolder().catch((err) => setError(errorText(err)))}>
           <Icon name="plus" size={16} />
           Add folder
@@ -437,6 +449,7 @@ function Browse({ folder, folders, refresh, onFolder, onAddFolder, onPlan, onMem
         <div className="row" style={{ flexWrap: "wrap", gap: 16 }}>
           <strong className="spacer">
             {!listing ? "Looking for pictures…" : found ? `${countOf(found.paths.size, "picture")} of “${found.query}”` : countOf(listing.pictures.length, "picture")}
+            {listing && <span className="small" style={{ fontWeight: 400 }}> · {describeScan(listing)}</span>}
           </strong>
           {found && (
             <button type="button" className="link-btn" onClick={() => setFound(null)}>

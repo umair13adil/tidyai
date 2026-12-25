@@ -7,6 +7,7 @@ import { MadeFile, saveMade, videoKind, type Saved } from "./made";
 import { CantOpen, moments, openVideo, pictureTrack } from "./media";
 import type { Look, PictureFile, PicturePreview } from "./pictures";
 import { errorText } from "./service";
+import type { Scanned } from "./types";
 
 export type Kind = "camera" | "chat" | "screen" | "meeting" | "episode" | "film" | "lesson" | "other";
 
@@ -66,7 +67,7 @@ export interface Group {
   bytes: number;
 }
 
-export interface Listing {
+export interface Listing extends Scanned {
   videos: VideoFile[];
   groups: Group[];
   suggestions: Suggestion[];

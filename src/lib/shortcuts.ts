@@ -7,7 +7,7 @@ const mod = isMac ? "⌘" : "Ctrl+";
 export const shortcutList = [
   { keys: `${mod}O`, does: "Add a folder" },
   { keys: `${mod}1 to ${mod}6`, does: "Home, Images, Videos, Reports, History, Settings" },
-  { keys: "F5", does: "Scan the folder again" },
+  { keys: "F5", does: "Look through the folder on Home again" },
 ];
 
 interface Actions {

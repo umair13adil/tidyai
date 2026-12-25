@@ -6,7 +6,7 @@ import { ProgressBar } from "../components/ui";
 import { VideoViewer } from "../components/VideoViewer";
 import { WorkProgress } from "../components/WorkProgress";
 import { useVision, type PicturePreview } from "../lib/pictures";
-import { chooseFolder, countOf, errorText, formatBytes, tidy, useRefresh, type Refresh } from "../lib/service";
+import { chooseFolder, countOf, describeScan, errorText, formatBytes, tidy, useRefresh, type Refresh } from "../lib/service";
 import type { AllowedFolder, RunResult } from "../lib/types";
 import { length, makeCopies, makes, needsLook, videos, type Action, type Kind, type Listing, type Make, type MadeResult, type VideoFile } from "../lib/videos";
 import { GetVision } from "./Images";
@@ -240,6 +240,12 @@ function Browse({ folder, folders, refresh, addError, onFolder, onAddFolder, onP
     }
   }
 
+  async function rescan() {
+    setListing(null);
+    await tidy.rescanFolder(folder);
+    await load();
+  }
+
   /** Shows videos to the AI model, except those it has seen. False if stopped. */
   async function look(list: VideoFile[], signal: AbortSignal): Promise<{ failed: number; why: string | null; stopped: boolean }> {
     const todo = list.filter((v) => !v.look);
@@ -321,6 +327,10 @@ function Browse({ folder, folders, refresh, addError, onFolder, onAddFolder, onP
             </option>
           ))}
         </select>
+        <button type="button" className="btn btn-sm" disabled={busy || (!listing && !error)} title="Look through the folder again" onClick={() => void run(rescan)}>
+          <Icon name="rescan" size={16} />
+          Rescan
+        </button>
         <button type="button" className="btn btn-sm" disabled={busy} onClick={onAddFolder}>
           <Icon name="plus" size={16} />
           Add folder
@@ -478,7 +488,10 @@ function Browse({ folder, folders, refresh, addError, onFolder, onAddFolder, onP
       {listing && (
         <section className="stack" style={{ gap: 12 }} aria-label="Videos">
           <div className="row" style={{ flexWrap: "wrap", gap: 16 }}>
-            <strong className="spacer">{found ? `${countOf(visible.length, "video")} of “${found.query}”` : countOf(visible.length, "video")}</strong>
+            <strong className="spacer">
+              {found ? `${countOf(visible.length, "video")} of “${found.query}”` : countOf(visible.length, "video")}
+              <span className="small" style={{ fontWeight: 400 }}> · {describeScan(listing)}</span>
+            </strong>
             {(found || kind) && (
               <button
                 type="button"

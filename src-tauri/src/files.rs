@@ -3,7 +3,7 @@
 
 use crate::{
     agent::Step,
-    app::{AppState, CmdResult, err, scan},
+    app::{AppState, CmdResult, err, known_scan},
     pictures::plan::is_picture,
     recent::Opened,
     report::is_online_only,
@@ -282,7 +282,7 @@ pub async fn list_files(
     };
     let (scan, opened) = match kept.get(&dir) {
         Some(found) => found,
-        None => (scan(&dir, |_| true).await?, None),
+        None => (known_scan(&state, &dir).await?.scan, None),
     };
     let opened = match opened {
         Some(o) => o,

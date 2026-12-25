@@ -12,7 +12,7 @@ use crate::{
     naming::{self, Form},
     skills::Skill,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::time::Duration;
 
@@ -69,14 +69,14 @@ pub async fn route(
 }
 
 /// What the model says about a folder, before [`crate::advice::apply`] checks it.
-#[derive(Debug, Default, Clone, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Advice {
     pub overview: String,
     pub actions: Vec<AdvisedAction>,
 }
 
-#[derive(Debug, Default, Clone, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AdvisedAction {
     pub action: String,

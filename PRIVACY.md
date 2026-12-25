@@ -1,6 +1,6 @@
 # TidyAI privacy policy
 
-Last updated: 24 December 2026. This is the same policy as [the web page](https://www.seednseeds.com/tidyai/privacy/) that the app and the Microsoft Store link to.
+Last updated: 25 December 2026. This is the same policy as [the web page](https://www.seednseeds.com/tidyai/privacy/) that the app and the Microsoft Store link to.
 
 TidyAI is a desktop app by Umair Adil that organizes files on your computer. It has no account, no ads and no telemetry of its own. **TidyAI does not collect, sell or share your personal information.**
 
@@ -30,6 +30,8 @@ These stay on your computer, in TidyAI's own data folders:
 - your settings, the folders you added and how you like files to be named
 - the tasks you repeat and your latest requests, which you can clear or turn off in Settings
 - the AI models you downloaded
+- for folders you added that are large or slow to read: the names, folders, sizes and dates of the files in them, so the folder opens faster the next time. Rescan replaces this, and removing the folder from TidyAI in Settings deletes it
+- the AI model's latest suggestions for each folder, and for videos what the file says about itself, such as its length, date and camera, and whether there is a location. Both are deleted with the folder too
 - a short description of each picture the AI model has looked at, with a suggested name, a group and a few search words, so it doesn't have to look again. The picture itself, its name and its folder are not stored with it. You can remove these descriptions in Images
 - for photos checked for faces: where the faces are, the size and sharpness of the photo, and a small code to find near copies. No picture of a face and nothing that identifies a person is stored. The same button in Images removes this
 - the moments TidyAI found: the paths and dates of their photos, a title, the choices you made and which files you made from them, so you can open them again under Memories. No copy of a photo is stored. You can remove each one there

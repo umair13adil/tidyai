@@ -3,14 +3,14 @@
 //! quick, and nothing is decoded.
 
 use chrono::{DateTime, Local};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     fs,
     io::{self, Read, Seek, SeekFrom},
     path::Path,
 };
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Facts {
     pub seconds: Option<f64>,
@@ -18,13 +18,11 @@ pub struct Facts {
     pub width: u32,
     pub height: u32,
     /// "h264", "hevc", "av1", "vp9" or "other". None if it isn't known.
-    pub codec: Option<&'static str>,
+    pub codec: Option<String>,
     /// Local time as "YYYY-MM-DD HH.MM.SS", written by the recording app with its
     /// time zone.
-    #[serde(skip)]
     pub recorded: Option<String>,
     /// When the file was first written. For downloads that is when it was converted.
-    #[serde(skip)]
     pub created: Option<String>,
     pub camera: Option<String>,
     pub has_location: bool,
@@ -221,7 +219,7 @@ fn mp4(b: &[u8]) -> Facts {
                 if let Some(size) = child(b, a, b"tkhd").and_then(|t| shown_size(b, t)) {
                     (out.width, out.height) = size;
                 }
-                out.codec = codec(b, a);
+                out.codec = codec(b, a).map(Into::into);
             }
             b"udta" => user_data(b, a, &mut out),
             b"meta" => apple_meta(b, a, &mut out),
@@ -404,13 +402,16 @@ fn matroska(b: &[u8]) -> Facts {
             });
             if size.0 > 0 && out.width == 0 {
                 (out.width, out.height) = size;
-                out.codec = Some(match name {
-                    b"V_MPEG4/ISO/AVC" => "h264",
-                    b"V_MPEGH/ISO/HEVC" => "hevc",
-                    b"V_AV1" => "av1",
-                    b"V_VP9" => "vp9",
-                    _ => "other",
-                });
+                out.codec = Some(
+                    match name {
+                        b"V_MPEG4/ISO/AVC" => "h264",
+                        b"V_MPEGH/ISO/HEVC" => "hevc",
+                        b"V_AV1" => "av1",
+                        b"V_VP9" => "vp9",
+                        _ => "other",
+                    }
+                    .into(),
+                );
             }
         }),
         _ => {}
@@ -438,7 +439,7 @@ fn avi(b: &[u8]) -> Facts {
     }
     out.width = le(body + 32).unwrap_or(0);
     out.height = le(body + 36).unwrap_or(0);
-    out.codec = Some("other");
+    out.codec = Some("other".into());
     out
 }
 
@@ -460,7 +461,7 @@ mod tests {
         let f = of("phone", &Sample::phone().bytes());
         assert_eq!((f.width, f.height), (1080, 1920), "it was held upright");
         assert_eq!(f.seconds, Some(12.5));
-        assert_eq!(f.codec, Some("hevc"));
+        assert_eq!(f.codec.as_deref(), Some("hevc"));
         assert_eq!(f.camera.as_deref(), Some("iPhone 15"));
         assert_eq!(f.recorded.as_deref(), Some("2026-05-04 10.20.30"));
         assert!(f.created.is_some_and(|t| t.starts_with("2026-05-0")));
@@ -474,7 +475,7 @@ mod tests {
             let f = read(&dir.join(name));
             assert_eq!((f.width, f.height), (160, 90), "{name}");
             assert!((f.seconds.unwrap() - 2.0).abs() < 0.2, "{name}: {f:?}");
-            assert_eq!(f.codec, Some(codec));
+            assert_eq!(f.codec.as_deref(), Some(codec));
             assert!(!f.has_location);
         }
     }

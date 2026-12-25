@@ -11,9 +11,10 @@ pub mod worker;
 
 use crate::{
     ai,
-    app::{AppState, CmdResult, PlanPreview, err, show_work, store_plan},
+    app::{AppState, CmdResult, PlanPreview, err, known_scan, scan, show_work, store_plan},
     history::trace,
     naming,
+    saved::{FolderScan, Scanned},
     skills::{count_of, thousands},
 };
 use edit::{BLURRY, Details, Edit, Measure};
@@ -93,18 +94,15 @@ pub(crate) async fn background<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(f).await.map_err(err)
 }
 
-async fn listing(state: &AppState, folder: &str, subfolders: bool) -> CmdResult<Listing> {
-    let dir = state.allowed_folder(folder)?;
-    background(move || plan::list(&dir, subfolders))
-        .await?
-        .map_err(|e| format!("TidyAI can't read {folder}: {e}"))
+async fn listing(found: FolderScan, subfolders: bool) -> CmdResult<Listing> {
+    background(move || plan::list(&found.scan, subfolders)).await
 }
 
 /// The pictures in `scope`, and how many there are without the selection.
 async fn chosen(state: &AppState, scope: &Scope) -> CmdResult<Vec<PictureFile>> {
-    let mut pictures = listing(state, &scope.folder, scope.subfolders)
-        .await?
-        .pictures;
+    let dir = state.allowed_folder(&scope.folder)?;
+    let found = scan(state, &dir, |_| true).await?;
+    let mut pictures = listing(found, scope.subfolders).await?.pictures;
     if !scope.only.is_empty() {
         pictures.retain(|p| scope.only.contains(&p.path));
     }
@@ -124,13 +122,25 @@ fn allowed_picture(state: &AppState, path: String) -> CmdResult<PathBuf> {
     Ok(path)
 }
 
+#[derive(Serialize)]
+pub struct ScannedPictures {
+    #[serde(flatten)]
+    listing: Listing,
+    #[serde(flatten)]
+    scanned: Scanned,
+}
+
 #[tauri::command]
 pub async fn pictures_list(
     state: State<'_, AppState>,
     folder: String,
     subfolders: bool,
-) -> CmdResult<Listing> {
-    listing(&state, &folder, subfolders).await
+) -> CmdResult<ScannedPictures> {
+    let found = known_scan(&state, &state.allowed_folder(&folder)?).await?;
+    Ok(ScannedPictures {
+        scanned: found.scanned(),
+        listing: listing(found, subfolders).await?,
+    })
 }
 
 /// A small copy to show, as a JPG in base64.
@@ -544,7 +554,8 @@ pub async fn moments_people(
     if !state.settings.lock().unwrap().offer_memories {
         return Ok(false);
     }
-    let mut photos = listing(&state, &folder, subfolders).await?.pictures;
+    let found = known_scan(&state, &state.allowed_folder(&folder)?).await?;
+    let mut photos = listing(found, subfolders).await?.pictures;
     photos.retain(|p| moments::may_be_photo(&p.name));
     let step = photos.len().div_ceil(CHECK_FOR_PEOPLE).max(1);
     let app = app.clone();
