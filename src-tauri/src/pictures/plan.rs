@@ -503,13 +503,13 @@ mod tests {
         // One copy was deleted by hand. The others go to the recycle bin.
         fs::remove_file(gray.join("a (2).jpg")).unwrap();
         let undone = store.undo(&run.run_id).unwrap();
-        let left = fs::read_dir(&gray).unwrap().count();
-        let pdf_left = d.join(COPIES).join("Notes.txt").exists();
+        // Nothing else was in the folder for copies, so it goes too.
+        let left = d.join(COPIES).exists();
         let original = fs::read(d.join("a.jpg")).unwrap();
         fs::remove_dir_all(&d).unwrap();
         fs::remove_dir_all(&journal).unwrap();
         assert_eq!((undone.restored, undone.failed), (3, 0));
-        assert_eq!((left, pdf_left), (0, false));
+        assert!(!left);
         assert_eq!(original, before);
     }
 

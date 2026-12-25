@@ -257,6 +257,9 @@ pub fn analyze(
             };
             let name = entry.file_name().to_string_lossy().to_string();
             if meta.is_dir() {
+                if crate::empty::is_backup(&name) {
+                    continue;
+                }
                 folders += 1;
                 depth = depth.max(level + 1);
                 let top = top.unwrap_or_else(|| {

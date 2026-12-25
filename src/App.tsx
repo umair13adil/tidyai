@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DropFolder } from "./components/DropFolder";
 import { Sidebar, sections, type Section } from "./components/Sidebar";
-import { errorText, tidy } from "./lib/service";
+import { album } from "./lib/album";
+import { errorText, tidy, useRefresh } from "./lib/service";
 import { useShortcuts } from "./lib/shortcuts";
 import type { AllowedFolder, PlanPreview, RunResult } from "./lib/types";
 import { Done } from "./screens/Done";
 import { History } from "./screens/History";
 import { Images } from "./screens/Images";
+import { Memories } from "./screens/Memories";
 import { PickFolder } from "./screens/PickFolder";
 import { Preview } from "./screens/Preview";
 import { Reports } from "./screens/Reports";
@@ -29,6 +31,19 @@ export default function App() {
   if (section === "images" && !imagesOpened) setImagesOpened(true);
   const [videosOpened, setVideosOpened] = useState(false);
   if (section === "videos" && !videosOpened) setVideosOpened(true);
+
+  const [memoriesOpened, setMemoriesOpened] = useState(false);
+  if (section === "memories" && !memoriesOpened) setMemoriesOpened(true);
+
+  // Memories follow the photos that TidyAI moves.
+  const { moved } = useRefresh();
+  const [memoryScan, setMemoryScan] = useState(0);
+  useEffect(() => {
+    album
+      .moved([...moved])
+      .catch(() => {})
+      .then(() => setMemoryScan((n) => n + 1));
+  }, [moved, folders]);
 
   // Changes to scan the folder on screen again.
   const [scan, setScan] = useState(0);
@@ -159,7 +174,7 @@ export default function App() {
   }
 
   let content;
-  if (section === "images" || section === "videos") {
+  if (section === "images" || section === "videos" || section === "memories") {
     content = null;
   } else if (section === "reports") {
     content = <Reports folders={folders} />;
@@ -225,6 +240,11 @@ export default function App() {
         {videosOpened && (
           <div className="stack spacer" style={{ minHeight: 0, display: section === "videos" ? undefined : "none" }}>
             <Videos folders={folders} startFolder={folder} onFoldersChanged={refreshFolders} onHistory={() => setSection("history")} />
+          </div>
+        )}
+        {memoriesOpened && (
+          <div className="stack spacer" style={{ minHeight: 0, display: section === "memories" ? undefined : "none" }}>
+            <Memories visible={section === "memories"} scan={memoryScan} onImages={() => setSection("images")} onHistory={() => setSection("history")} />
           </div>
         )}
       </div>

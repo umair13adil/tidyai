@@ -56,6 +56,7 @@ for (const name of [...Object.keys(npm), "scheduler"]) {
 }
 
 add("YuNet face detection model", "MIT", join(root, "src-tauri", "faces"));
+add("Music in Memories", "samples: MIT", join(root, "src", "assets", "music"));
 
 const engine = join(root, "src-tauri", "engine");
 if (!existsSync(engine)) throw new Error("Run scripts/fetch-llama-server first");

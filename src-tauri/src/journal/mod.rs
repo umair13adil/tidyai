@@ -34,7 +34,7 @@ impl Journal {
         }
     }
 
-    /// The steps that undo a run, in reverse order. Created folders are left in place.
+    /// The steps that undo a run, in reverse order. Created folders are left out.
     pub fn undo_steps(&self, run_id: u64) -> Vec<Step> {
         self.entries
             .iter()
@@ -47,13 +47,15 @@ impl Journal {
 
 pub fn inverse(step: &Step) -> Option<Step> {
     match step {
-        // New files are taken back by `executor::discard`, not by another step.
+        // New files are taken back by `executor::discard`, and folders by
+        // `history::Store::undo`, not by another step.
         Step::CreateFolder { .. }
         | Step::SaveCopy { .. }
         | Step::CleanVideo { .. }
         | Step::SavePdf { .. }
         | Step::SaveText { .. }
-        | Step::SaveMade { .. } => None,
+        | Step::SaveMade { .. }
+        | Step::SetFolderAside { .. } => None,
         Step::Move { from, to } => Some(Step::Move {
             from: to.clone(),
             to: from.clone(),

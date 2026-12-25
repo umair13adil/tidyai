@@ -3,6 +3,7 @@
 
 import { AudioBufferSource, BufferTarget, canEncodeAudio, CanvasSource, Output } from "mediabunny";
 import type { VideoKind } from "./made";
+import { connectWithFade } from "./music";
 import { thumbnail } from "./pictures";
 
 export interface Face {
@@ -781,10 +782,7 @@ async function fit(music: AudioBuffer, seconds: number): Promise<AudioBuffer> {
   const source = ctx.createBufferSource();
   source.buffer = music;
   source.loop = true;
-  const volume = ctx.createGain();
-  volume.gain.setValueAtTime(1, Math.max(0, seconds - 2));
-  volume.gain.linearRampToValueAtTime(0, seconds);
-  source.connect(volume).connect(ctx.destination);
+  connectWithFade(ctx, source, ctx.createGain(), seconds);
   source.start();
   return ctx.startRendering();
 }

@@ -109,7 +109,7 @@ export function ImagesPreview({ section = "Images", plan, copies, onCancel, onAp
             <ProgressBar value={progress ? Math.floor((progress.done / progress.total) * 100) : null} label="Applying changes" />
           </div>
         ) : (
-          <span className="small spacer">You can undo all of it later.</span>
+          <span className="small spacer">You can undo all of it later.{!copies && plan.newFolders > 0 && " Folders left empty go to “_tidyAI_backup”."}</span>
         )}
         {applying ? (
           <button

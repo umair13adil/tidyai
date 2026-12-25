@@ -8,7 +8,7 @@ use super::{
     plan::{PictureFile, Taken},
 };
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 
 /// Photos in one moment. More makes a video nobody watches to the end.
@@ -31,7 +31,7 @@ pub struct Photo {
     pub faces: Vec<Face>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     ThisWeek,

@@ -3,10 +3,12 @@
 pub mod advice;
 pub mod agent;
 pub mod ai;
+pub mod album;
 pub mod app;
 pub mod content;
 pub mod disk_search;
 pub mod download;
+pub mod empty;
 pub mod executor;
 pub mod files;
 pub mod hardware;
@@ -117,12 +119,27 @@ pub fn run() {
                     .flatten()
                     .collect(),
                 resources: p.resource_dir().ok(),
+                standard_folders: [
+                    p.home_dir(),
+                    p.desktop_dir(),
+                    p.document_dir(),
+                    p.download_dir(),
+                    p.picture_dir(),
+                    p.video_dir(),
+                    p.audio_dir(),
+                    p.public_dir(),
+                    p.template_dir(),
+                ]
+                .into_iter()
+                .flatten()
+                .collect(),
             };
             tauri_app.manage(app::AppState::new(paths));
             tauri_app.manage(report::commands::ReportState::default());
             tauri_app.manage(pictures::PictureState::default());
             tauri_app.manage(videos::VideoState::default());
             tauri_app.manage(made::Made::default());
+            tauri_app.manage(album::Album::default());
             tauri_app.manage(files::FilesState::default());
             let args: Vec<String> = std::env::args_os()
                 .map(|a| a.to_string_lossy().into_owned())
@@ -147,6 +164,12 @@ pub fn run() {
             made::made_write,
             made::made_cancel,
             made::made_save,
+            album::album_list,
+            album::album_keep,
+            album::album_made,
+            album::album_moved,
+            album::album_remove,
+            album::album_read,
             ai::get_hardware,
             ai::get_model,
             ai::model_status,

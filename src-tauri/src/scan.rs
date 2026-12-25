@@ -4,6 +4,7 @@
 //! Only names, sizes and dates are read. Links are never followed, so a scan can't
 //! leave the folder or run in circles.
 
+use crate::empty;
 use std::{
     collections::HashSet,
     fs, io,
@@ -128,6 +129,9 @@ pub fn scan(
             break;
         }
         for name in listing.folders {
+            if empty::is_backup(&name) {
+                continue;
+            }
             let bundle = is_bundle(&name) || is_saved_page(&name, &listing.names);
             let aside = depth == 0 && set_aside.contains(&name.as_str());
             let path = folder.join(&name);

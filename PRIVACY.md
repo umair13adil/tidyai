@@ -34,6 +34,7 @@ These stay on your computer, in TidyAI's own data folders:
 - the AI model's latest suggestions for each folder, and for videos what the file says about itself, such as its length, date and camera, and whether there is a location. Both are deleted with the folder too
 - a short description of each picture the AI model has looked at, with a suggested name, a group and a few search words, so it doesn't have to look again. The picture itself, its name and its folder are not stored with it. You can remove these descriptions in Images
 - for photos checked for faces: where the faces are, the size and sharpness of the photo, and a small code to find near copies. No picture of a face and nothing that identifies a person is stored. The same button in Images removes this
+- the moments TidyAI found: the paths and dates of their photos, a title, the choices you made and which files you made from them, so you can open them again under Memories. No copy of a photo is stored. You can remove each one there
 - the same kind of description for each video the AI model has looked at. You can remove these in Videos
 - a history of requests and changes, including file names and folder paths, so you can undo them. If you save descriptions or text from pictures or videos to a file, the history includes that text
 - technical logs of the AI model
@@ -42,7 +43,7 @@ You can clear history, or choose how long it is kept, in Settings. If you instal
 
 Edited pictures are saved as new files in a “TidyAI copies” folder inside the folder you chose, and the originals stay as they are. An edited copy can still hold the photo's hidden details, such as its location, unless you use “Remove private details”.
 
-Collages and videos you make in Memories are saved there too, without the hidden details of the photos. They show the title and dates you leave turned on. Music you add is read only to put it in the video. TidyAI doesn't send them to anyone. If you press Share, your system passes the file to the app you choose.
+Collages and videos you make in Memories are saved there too, without the hidden details of the photos. They show the title and dates you leave turned on. The tunes that come with TidyAI are part of the app. Music of your own is read only to put it in the video. TidyAI doesn't send them to anyone. If you press Share, your system passes the file to the app you choose.
 
 Edited videos go to the same folder. Smaller, converted and silent copies are made without the location, date and camera of the original.
 

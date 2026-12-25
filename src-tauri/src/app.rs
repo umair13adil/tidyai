@@ -47,6 +47,8 @@ pub struct Paths {
     pub other_apps: Vec<PathBuf>,
     /// Files that ship with the app, including the AI engine.
     pub resources: Option<PathBuf>,
+    /// Desktop, Documents and the like, which other programs rely on.
+    pub standard_folders: Vec<PathBuf>,
 }
 
 struct Pending {
@@ -134,7 +136,7 @@ impl AppState {
     pub(crate) fn policy(&self) -> Policy {
         let mut folders = self.settings.lock().unwrap().folders.clone();
         folders.retain(|f| !policy::is_system_folder(f, &self.paths.home));
-        Policy::new(folders)
+        Policy::new(folders).keeping(self.paths.standard_folders.clone())
     }
 
     pub(crate) fn has_folder(&self, path: &Path) -> bool {
